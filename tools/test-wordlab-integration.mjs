@@ -32,7 +32,7 @@ assert.ok(scripts >= 2, 'compile the original inline application without executi
 
 const defaultsSource = page.slice(page.indexOf('/* ===== ng-defaults.js ===== */'), page.indexOf('/* ===== ng-sitecfg.js ===== */'));
 assert.ok(defaultsSource.length > 0, 'updated member defaults are present');
-assert.ok(/<meta name="wordlab-source" content="1128-3f7162c9f237caf4">/.test(page));
+assert.ok(/<meta name="wordlab-source" content="1129-fb88ba3864ae39ae">/.test(page));
 assert.ok(!/(?:["']wordlab_aiKey["']|\bwordlab_aiKey)\s*:\s*["'][^"']+/.test(defaultsSource), 'factory settings contain no default AI key');
 function defaults(initial = {}, session = new Map()) {
   const data = new Map(Object.entries(initial)), reloads = [];
@@ -99,9 +99,9 @@ assert.equal(restored.reloads.length, 0, 'completed migration does not reload ag
 const updated = defaults({
   ...Object.fromEntries(migrated.data), wordlab_pwdhash: 'existing-password-hash'
 });
-assert.equal(updated.data.get('wordlab_v1'), migrated.data.get('wordlab_v1'), '1128 retains the existing vocabulary migration marker');
-assert.equal(updated.data.get('wordlab_pwdhash'), 'existing-password-hash', '1128 does not repeat factory password clearing');
-assert.equal(updated.reloads.length, 0, '1128 does not require a new defaults reload');
+assert.equal(updated.data.get('wordlab_v1'), migrated.data.get('wordlab_v1'), '1129 retains the existing vocabulary migration marker');
+assert.equal(updated.data.get('wordlab_pwdhash'), 'existing-password-hash', '1129 does not repeat factory password clearing');
+assert.equal(updated.reloads.length, 0, '1129 does not require a new defaults reload');
 const corrupt = defaults({ wordlab_v1: '{incomplete', wordlab_log: prior.wordlab_log });
 assert.equal(corrupt.data.get('wordlab_v1'), '{incomplete', 'invalid existing vocabulary remains recoverable');
 assert.equal(corrupt.data.get('wordlab_log'), prior.wordlab_log);
@@ -281,10 +281,10 @@ function worker(source, scope, cacheNames, offline = false) {
 const scope = 'https://example.test/SIA-algorithm-club-site/public/member-works/wordlab/';
 const prefix = `wordlab-${scope}-`;
 const wordlabSource = await read('public/member-works/wordlab/sw.js');
-const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', `${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`, `${prefix}v6`];
+const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', `${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`, `${prefix}v6`, `${prefix}v7`];
 const app = worker(wordlabSource, scope, cacheNames);
 await app.activate();
-assert.deepEqual(app.deleted, [`${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`], 'WordLab deletes only its own obsolete caches');
+assert.deepEqual(app.deleted, [`${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`, `${prefix}v6`], 'WordLab deletes only its own obsolete caches and retains v7');
 for (const file of ['WordLab.html', 'manifest.webmanifest', 'pwa/icon-192.png', 'pwa/icon-512.png']) {
   assert.equal(await (await app.request(scope + file)).text(), 'online');
 }
@@ -681,8 +681,9 @@ const logSource = page.slice(page.indexOf('/* ===== ng-log.js ===== */'), page.l
 assert.ok(!/\/api\/balance|function aiKey\(|getItem\(['"]wordlab_aiKey/.test(adminSource), 'admin never forwards API credentials to the course service');
 assert.ok(!/API \+ '\/api\/log/.test(adminSource), 'admin log URLs are not nested under the state endpoint');
 assert.ok(/var API_LOG = 'https:\/\/wordlab-api\.pages\.dev\/api\/log'/.test(adminSource));
+assert.ok(/fetch\(API_LOG \+ '\/index'/.test(adminSource), 'device list uses the log index endpoint');
 const adminClose = adminSource.lastIndexOf('})();');
-const adminSeam = 'window.__adminTest = { pullCfg: pullCfg, pushCfg: pushCfg, hookCloudSave: hookCloudSave, countTree: countTree };\n';
+const adminSeam = 'window.__adminTest = { pullCfg: pullCfg, pushCfg: pushCfg, hookCloudSave: hookCloudSave, countTree: countTree, devLog: devLog, setDevLog: setDevLog, cfgSnap: cfgSnap, recState: recState, renderDev: renderDev };\n';
 function adminLogHarness(initial = {}) {
   class Storage {
     constructor(values = {}) { this.data = new Map(Object.entries(values)); }
@@ -692,15 +693,15 @@ function adminLogHarness(initial = {}) {
   }
   const localStorage = new Storage(initial), sessionStorage = new Storage();
   const requests = [], beacons = [], intervals = [], timeouts = [], routes = [];
-  const events = new Map(), docEvents = new Map();
+  const events = new Map(), docEvents = new Map(), nodes = new Map();
   let respond = () => Promise.resolve(okJSON(null));
   let saveResult = true;
   const listen = (map, name, fn) => map.set(name, [...(map.get(name) || []), fn]);
   const context = {
-    Storage, localStorage, sessionStorage, Blob, console: { log() {}, warn() {}, error() {} },
+    Storage, localStorage, sessionStorage, Blob, AbortController, console: { log() {}, warn() {}, error() {} },
     document: {
       readyState: 'loading', visibilityState: 'visible', hidden: false,
-      getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; },
+      getElementById(id) { return nodes.get(id) || null; }, querySelector() { return null; }, querySelectorAll() { return []; },
       addEventListener(name, fn) { listen(docEvents, name, fn); }
     },
     navigator: {
@@ -714,7 +715,9 @@ function adminLogHarness(initial = {}) {
     go(route) { routes.push(route); return route; },
     addEventListener(name, fn) { listen(events, name, fn); },
     setInterval(fn, delay) { intervals.push({ fn, delay }); return intervals.length; },
-    clearInterval() {}, setTimeout(fn, delay) { timeouts.push({ fn, delay }); return timeouts.length; }, clearTimeout() {},
+    clearInterval(id) { if (intervals[id - 1]) intervals[id - 1].cleared = true; },
+    setTimeout(fn, delay) { timeouts.push({ fn, delay }); return timeouts.length; },
+    clearTimeout(id) { if (timeouts[id - 1]) timeouts[id - 1].cleared = true; },
     fetch(url, options = {}) { const request = { url, options }; requests.push(request); return respond(request); },
     PORTAL: { state: () => teacherState, save: () => saveResult === undefined ? undefined : Promise.resolve(saveResult), importToTarget: () => ({ ok: true, name: '课', path: '学科 / 年级 / 学期 / 课', add: 1, skip: 0 }) }
   };
@@ -727,7 +730,7 @@ function adminLogHarness(initial = {}) {
     throw new Error('WordLab admin/log fixture failed to initialize');
   }
   return {
-    context, requests, beacons, intervals, timeouts, routes, storage: localStorage,
+    context, requests, beacons, intervals, timeouts, routes, nodes, storage: localStorage,
     log: context.WLLOG, admin: context.__adminTest,
     respond(fn) { respond = fn; }, setSaveResult(value) { saveResult = value; },
     boot() { for (const fn of docEvents.get('DOMContentLoaded') || []) fn(); },
@@ -782,6 +785,175 @@ assert.equal(await logs.log.flush(true), false);
 assert.equal(logs.log.beacon(), false);
 assert.equal(logs.requests.length, offRequests, 'turning off logging blocks queued uploads as well as collection');
 
+// 1129: local consent, local switch, remote switch and device policy are separate gates.
+for (const consent of [undefined, 'no', 'yes']) for (const localOn of [false, true]) {
+  for (const remote of [undefined, 'no', 'yes']) for (const deviceOn of [undefined, false, true]) {
+    const initial = { wordlab_rec: JSON.stringify({ on: localOn }), wordlab_device: '{"id":"fixture-device","first":1}' };
+    if (consent !== undefined) initial.wordlab_log_consent_v1 = consent;
+    if (remote !== undefined) initial.wordlab_rec_remote_on = remote;
+    if (deviceOn !== undefined) initial.wordlab_devlog = JSON.stringify({ 'fixture-device': { on: deviceOn } });
+    const h = adminLogHarness(initial);
+    const allowed = consent === 'yes' && localOn && remote !== 'no' && deviceOn !== false;
+    assert.equal(h.log.cfg().on, allowed, 'all four gates must permit logging');
+    assert.equal(h.admin.recState().on, consent === 'yes' && localOn, 'local checkbox does not mirror remote/device denial');
+    assert.equal(h.admin.cfgSnap().log.on, remote !== 'no', 'cloud snapshot contains policy, not local consent');
+    assert.equal(h.log.add('word', 'synthetic matrix'), allowed);
+    if (!allowed) {
+      const before = h.requests.length;
+      assert.equal(h.log.device(), null);
+      assert.equal(await h.log.flush(true), false);
+      assert.equal(h.log.beacon(), false);
+      assert.equal(h.requests.length, before, 'denied gates block all log sends');
+    }
+  }
+}
+const noConsent = adminLogHarness();
+noConsent.boot();
+const noConsentRequests = noConsent.requests.length;
+assert.equal(await noConsent.log.refreshRemote(), false);
+assert.equal(noConsent.requests.length, noConsentRequests, 'no new log-policy request without local consent');
+assert.equal(noConsent.log.device(), null);
+assert.equal(noConsent.storage.getItem('wordlab_device'), null);
+assert.equal(noConsent.intervals.filter(t => t.delay === 300000).length, 1, 'only the existing admin configuration timer runs without consent');
+
+// Malformed or non-object local settings must stay disabled even with an older consent marker.
+for (const invalid of ['null', 'false', '0', '"invalid"', '{incomplete']) {
+  const h = adminLogHarness({
+    wordlab_log_consent_v1: 'yes', wordlab_rec: invalid,
+    wordlab_device: invalid, wordlab_devlog: invalid
+  });
+  h.boot();
+  const before = h.requests.length;
+  assert.equal(h.log.cfg().on, false, 'invalid local settings do not enable logging');
+  assert.equal(h.admin.recState().on, false);
+  assert.deepEqual(Object.keys(h.admin.devLog()), []);
+  assert.equal(h.log.device(), null);
+  assert.equal(h.log.add('word', 'synthetic invalid-settings case'), false);
+  assert.equal(await h.log.refreshRemote(), false);
+  assert.equal(await h.log.flush(true), false);
+  assert.equal(h.log.beacon(), false);
+  assert.equal(h.requests.length, before, 'invalid settings cause no policy or log requests');
+  assert.equal(h.storage.getItem('wordlab_device'), invalid, 'invalid stored state is not overwritten on read');
+  assert.equal(h.log.setCfg({ on: false }).on, false, 'the user can still explicitly disable malformed settings');
+}
+
+// Opaque IDs such as __proto__/constructor are own properties, not inherited settings.
+const opaque = adminLogHarness({ wordlab_devlog: '{"__proto__":{"on":false},"constructor":{"on":true},"bad":{"on":"false"},"nil":null}' });
+let policies = opaque.admin.devLog();
+assert.equal(Object.getPrototypeOf(policies), null);
+assert.deepEqual(Object.keys(policies).sort(), ['__proto__', 'constructor']);
+opaque.admin.setDevLog('__proto__', true);
+opaque.admin.setDevLog('constructor', false);
+policies = JSON.parse(opaque.storage.getItem('wordlab_devlog'));
+assert.equal(Object.hasOwn(policies, '__proto__'), true);
+assert.equal(policies.__proto__.on, true);
+assert.equal(policies.constructor.on, false);
+opaque.storage.setItem('wordlab_device', '{"id":"constructor"}');
+assert.equal(opaque.log.devOverride().on, false);
+opaque.storage.setItem('wordlab_devlog', '{}');
+assert.equal(opaque.log.devOverride(), null, 'inherited constructor is not a device override');
+
+const remoteInitial = {
+  wordlab_rec: '{"on":true}', wordlab_log_consent_v1: 'yes',
+  wordlab_device: '{"id":"fixture-device","first":1}', wordlab_rec_remote_on: 'no',
+  wordlab_devlog: '{"fixture-device":{"on":false}}'
+};
+const remoteLogs = adminLogHarness(remoteInitial);
+remoteLogs.respond(() => Promise.resolve(okJSON({ log: { on: true }, devlog: { 'fixture-device': { on: false }, invalid: { on: 'true' } } })));
+assert.equal(await remoteLogs.log.refreshRemote(), true);
+assert.equal(remoteLogs.log.cfg().on, false, 'remote global allow cannot override a device stop');
+assert.equal(Object.hasOwn(JSON.parse(remoteLogs.storage.getItem('wordlab_devlog')), 'invalid'), false);
+remoteLogs.respond(() => Promise.resolve(okJSON({ log: { on: true }, devlog: { 'fixture-device': { on: true } } })));
+assert.equal(await remoteLogs.log.refreshRemote(), true);
+assert.equal(remoteLogs.log.cfg().on, true, 'remote release works only with existing local consent');
+const policyTimers = remoteLogs.intervals.filter(t => t.delay === 300000);
+assert.equal(policyTimers.length, 2, 'one log-policy timer in addition to the existing admin timer');
+remoteLogs.log.setCfg({ on: false });
+assert.equal(policyTimers.at(-1).cleared, true, 'local shutdown clears the log-policy timer');
+assert.equal(remoteLogs.log.cfg().on, false);
+
+// Failures/timeouts preserve denial, and responses arriving after shutdown/timeout are ignored.
+for (const responder of [() => Promise.reject(new Error('offline')), () => Promise.resolve({ ok: false, status: 503 }), () => Promise.resolve({ ok: true, json: () => Promise.reject(new Error('invalid JSON')) })]) {
+  const h = adminLogHarness(remoteInitial);
+  h.respond(responder);
+  assert.equal(await h.log.refreshRemote(), false);
+  assert.equal(h.storage.getItem('wordlab_rec_remote_on'), 'no');
+  assert.equal(h.storage.getItem('wordlab_devlog'), remoteInitial.wordlab_devlog);
+}
+const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+for (const reason of ['timeout', 'shutdown', 'superseded']) {
+  const h = adminLogHarness(remoteInitial);
+  let release, signal;
+  h.respond(request => { signal = request.options.signal; return new Promise(resolve => { release = resolve; }); });
+  const pending = h.log.refreshRemote();
+  if (reason === 'timeout') {
+    h.timeouts.find(t => t.delay === 10000 && !t.cleared).fn();
+    assert.equal(await pending, false);
+    assert.equal(signal.aborted, true);
+  } else if (reason === 'shutdown') h.log.setCfg({ on: false });
+  else {
+    h.respond(() => Promise.resolve(okJSON({ log: { on: false } })));
+    assert.equal(await h.log.refreshRemote(), true);
+  }
+  release(okJSON({ log: { on: true }, devlog: { 'fixture-device': { on: true } } }));
+  await drain();
+  assert.equal(await pending, false, 'late policy responses are not applied');
+  assert.equal(h.storage.getItem('wordlab_rec_remote_on'), 'no');
+  assert.equal(h.storage.getItem('wordlab_devlog'), remoteInitial.wordlab_devlog);
+}
+
+// Device-list failures are explicit rather than silently rendered as an empty list.
+for (const responder of [() => Promise.reject(new Error('offline')), () => Promise.resolve({ ok: false, status: 503 }), () => Promise.resolve(okJSON({}))]) {
+  const h = adminLogHarness();
+  const body = { innerHTML: '', contains: node => [...h.nodes.values()].includes(node) };
+  h.nodes.set('adDevN', { textContent: '' });
+  h.nodes.set('adDevBox', { innerHTML: '' });
+  h.respond(responder);
+  h.admin.renderDev(body);
+  await drain();
+  assert.ok(h.nodes.get('adDevN').textContent.includes('读取失败'));
+  assert.ok(h.requests.at(-1).url === 'https://wordlab-api.pages.dev/api/log/index');
+  assert.equal(h.requests.filter(r => r.options.method === 'PUT').length, 0);
+  assert.equal(h.storage.getItem('wordlab_device'), null);
+  assert.equal(h.storage.getItem('wordlab_log_consent_v1'), null);
+}
+
+// The loading mask is removed on readiness OR a hard 12-second deadline, even if polling stalls.
+const loadingSource = between('/* ===== ng-loading.js ===== */', '/* ===== ng-core.js ===== */');
+assert.ok(page.indexOf('id="wlLoadMask"') < page.indexOf('/* ===== ng-loading.js ===== */'), 'loading markup precedes app initialization');
+assert.ok(/animation:none!important/.test(loadingSource) && /transition:none!important/.test(loadingSource));
+for (const ready of [false, true]) {
+  const intervals = [], timeouts = [], classes = new Set();
+  let removed = false;
+  const mask = { classList: { add: name => classes.add(name) }, parentNode: { removeChild() { removed = true; } } };
+  const context = {
+    document: {
+      getElementById: id => id === 'wlLoadMask' ? mask : id === 'p-home' ? { querySelectorAll: () => [{}] } : null,
+      body: { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } }
+    },
+    addEventListener() {},
+    setInterval(fn, delay) { intervals.push({ fn, delay }); return intervals.length; },
+    clearInterval(id) { intervals[id - 1].cleared = true; },
+    setTimeout(fn, delay) { timeouts.push({ fn, delay }); return timeouts.length; },
+    clearTimeout(id) { timeouts[id - 1].cleared = true; }
+  };
+  context.window = context;
+  if (ready) { context.go = () => {}; context.PORTAL = { state: () => ({ tree: [] }) }; }
+  vm.runInNewContext(loadingSource, context, { filename: 'WordLab-loading' });
+  assert.equal(context.WLLOAD.ready(), ready);
+  if (ready) intervals[0].fn();
+  else timeouts.find(t => t.delay === 12000).fn();
+  assert.equal(classes.has('wl-loading'), false);
+  assert.equal(classes.has('out'), true);
+  assert.equal(intervals[0].cleared, true);
+  assert.equal(timeouts.find(t => t.delay === 12000).cleared, true);
+  timeouts.find(t => t.delay === 320).fn();
+  assert.equal(removed, true);
+  const count = timeouts.length;
+  context.WLLOAD.hide();
+  assert.equal(timeouts.length, count, 'hide is idempotent');
+}
+
 // Cloud-save summaries follow the real asynchronous result; student no-ops add no summary.
 const summaries = adminLogHarness();
 summaries.admin.hookCloudSave();
@@ -802,4 +974,4 @@ for (const request of [...logs.requests, ...summaries.requests]) {
   assert.ok(!request.url.includes('/api/state/api/') && !request.url.includes('/balance'));
 }
 
-console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v6 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries and opt-in-only logging passed.`);
+console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v7 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries, 1129 loading/device policy/consent matrix/failure/timeout/late-response regressions passed.`);

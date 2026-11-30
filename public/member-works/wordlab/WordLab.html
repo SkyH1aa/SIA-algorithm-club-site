@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WordLab · 多语言词库 · OCR · 闯关</title>
-<meta name="wordlab-source" content="1128-3f7162c9f237caf4">
+<meta name="wordlab-source" content="1129-fb88ba3864ae39ae">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3EW%3C/text%3E%3C/svg%3E">
 <style>
 :root{--wl-bg:transparent;--dx:0px;--dy:0px;
@@ -4937,7 +4937,7 @@ body[data-bgfx="off"] [class*="bg-anim"]{animation:none!important}
 
 </style>
 </head>
-<body>
+<body><style id="wlLoadCssEarly">#wlLoadMask{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 600px at 50% 0%,#eef2ff 0%,#f7f8fb 55%,#f2f4f8 100%);color:#1f2937;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;transition:opacity .25s}#wlLoadMask.out{opacity:0;pointer-events:none}#wlLoadMask .lm-box{display:flex;flex-direction:column;align-items:center;gap:14px}#wlLoadMask .lm-ring{width:44px;height:44px;border-radius:50%;border:3px solid rgba(91,108,255,.18);border-top-color:#5b6cff;animation:wlSpin .9s linear infinite}@keyframes wlSpin{to{transform:rotate(360deg)}}#wlLoadMask .lm-t{font-size:16px;font-weight:700;letter-spacing:.3px}#wlLoadMask .lm-s{font-size:12.5px;color:#6b7280}body.wl-loading{overflow:hidden!important}body[data-theme="dark"] #wlLoadMask{background:radial-gradient(1200px 600px at 50% 0%,#202641 0%,#141824 55%,#11141e 100%);color:#e5e7eb}body[data-theme="dark"] #wlLoadMask .lm-s{color:#aeb8cc}#wlLoadMask .lm-box{max-width:100%;padding:24px;box-sizing:border-box;text-align:center}@media (prefers-reduced-motion: reduce){#wlLoadMask .lm-ring{animation:none!important}#wlLoadMask{transition:none!important}}</style><div id="wlLoadMask" role="status" aria-live="polite"><div class="lm-box"><div class="lm-ring"></div><div class="lm-t">正在加载中，请稍后</div><div class="lm-s">第一次打开要读取词库与设置，通常 1–2 秒</div></div></div>
 <div class="wrap">
   <header>
     <button class="back-btn" id="backBtn" onclick="backNav()" title="返回上一级">
@@ -31590,6 +31590,76 @@ html.gl3-preview #fxbgPanel { z-index: 9600; }
 
 </style>
 <script id="ng-bundle">
+/* ===== ng-loading.js ===== */
+/* ===========================================================
+   ng-loading.js —— 首屏加载遮罩
+   · 进页面立刻盖一层全屏「正在加载中，请稍后」，挡掉误点
+   · 等主程序 + 门户（老师/学生状态）就绪后淡出；超时 12s 兜底
+   =========================================================== */
+(function () {
+  'use strict';
+
+  var CSS = '#wlLoadMask{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;' +
+    'justify-content:center;background:radial-gradient(1200px 600px at 50% 0%,#eef2ff 0%,#f7f8fb 55%,#f2f4f8 100%);' +
+    'color:#1f2937;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;' +
+    'transition:opacity .25s ease}' +
+    '#wlLoadMask.out{opacity:0;pointer-events:none}' +
+    '#wlLoadMask .lm-box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:28px 34px}' +
+    '#wlLoadMask .lm-ring{width:44px;height:44px;border-radius:50%;border:3px solid rgba(91,108,255,.18);' +
+    'border-top-color:#5b6cff;animation:lmSpin .9s linear infinite}' +
+    '@keyframes lmSpin{to{transform:rotate(360deg)}}' +
+    '#wlLoadMask .lm-t{font-size:16px;font-weight:700;letter-spacing:.3px}' +
+    '#wlLoadMask .lm-s{font-size:12.5px;color:#6b7280}' +
+    'body.wl-loading{overflow:hidden!important}' +
+    '@media (prefers-reduced-motion: reduce){#wlLoadMask .lm-ring{animation-duration:2.4s}}';
+
+  CSS += "body[data-theme=\"dark\"] #wlLoadMask{background:radial-gradient(1200px 600px at 50% 0%,#202641 0%,#141824 55%,#11141e 100%);color:#e5e7eb}body[data-theme=\"dark\"] #wlLoadMask .lm-s{color:#aeb8cc}#wlLoadMask .lm-box{max-width:100%;padding:24px;box-sizing:border-box;text-align:center}@media (prefers-reduced-motion: reduce){#wlLoadMask .lm-ring{animation:none!important}#wlLoadMask{transition:none!important}}";
+
+  var m = document.getElementById('wlLoadMask');
+  if (!m) {
+    var st = document.createElement('style');
+    st.id = 'wlLoadCss'; st.textContent = CSS;
+    (document.head || document.documentElement).appendChild(st);
+    m = document.createElement('div');
+    m.id = 'wlLoadMask';
+    m.setAttribute('role', 'status');
+    m.setAttribute('aria-live', 'polite');
+    m.innerHTML = '<div class="lm-box"><div class="lm-ring"></div>' +
+      '<div class="lm-t">正在加载中，请稍后</div>' +
+      '<div class="lm-s">第一次打开要读取词库与设置，通常 1–2 秒</div></div>';
+    (document.body || document.documentElement).appendChild(m);
+  }
+  try { document.body.classList.add('wl-loading'); } catch (e) { }
+
+  var done = false;
+  function hide() {
+    if (done) return; done = true;
+    clearInterval(iv); clearTimeout(deadline);
+    try { document.body.classList.remove('wl-loading'); } catch (e) { }
+    m.classList.add('out');
+    setTimeout(function () { if (m.parentNode) m.parentNode.removeChild(m); }, 320);
+  }
+  function ready() {
+    if (typeof window.go !== 'function') return false;
+    var home = document.getElementById('p-home');
+    if (!home) return false;
+    if (home.querySelectorAll('.hero, .modecard').length < 1) return false;
+    if (!window.PORTAL) return false;              /* 门户要读过云端/本机状态 */
+    try { if (PORTAL.state && !PORTAL.state()) return false; } catch (e) { }
+    return true;
+  }
+  var t0 = Date.now();
+  var iv = setInterval(function () {
+    if (ready()) { clearInterval(iv); hide(); return; }
+    if (Date.now() - t0 > 12000) { clearInterval(iv); hide(); }
+  }, 120);
+  var deadline = setTimeout(hide, 12000);
+  window.addEventListener('load', function () { setTimeout(function () { if (ready()) hide(); }, 400); });
+
+  /* 老师/学生登录遮罩出现时，先让登录框能点：加载遮罩要排在它下面 */
+  window.WLLOAD = { hide: hide, ready: ready, mask: m };
+})();
+
 /* ===== ng-core.js ===== */
 /* ══════════════════════════════════════════════════════════════
    WordLab 扩展小游戏 · 公共底座（ng-core）
@@ -45669,6 +45739,7 @@ try { renderHome(); } catch (e) { }
   var API_LOG = 'https://wordlab-api.pages.dev/api/log';
   var API_ADMIN = API + '?key=admin';
   var K_META = 'wordlab_admin_meta';
+  var K_DEVLOG = 'wordlab_devlog';
   var DEFAULT_PWD = 'zhaoyf';
   var TAPS_NEED = 8, WINDOW_MS = 5000, GAP_MS = 1200;
 
@@ -45830,8 +45901,25 @@ try { renderHome(); } catch (e) { }
     if (!c) { try { c = readJSON('wordlab_rec', null); } catch (e2) { c = null; } }
     return c || { on: false, items: { page: 1, ai: 1, word: 1, device: 1, net: 1, ip: 1, err: 1 } };
   }
+  // Device IDs are opaque strings; inherited object properties are never settings.
+  function devLog() {
+    var raw = readJSON(K_DEVLOG, {}) || {}, out = Object.create(null);
+    Object.keys(raw).forEach(function (id) {
+      var entry = raw[id];
+      if (entry && typeof entry === 'object' && typeof entry.on === 'boolean') out[id] = { on: entry.on };
+    });
+    return out;
+  }
+  function setDevLog(id, on) {
+    var map = devLog();
+    map[String(id)] = { on: !!on };
+    writeJSON(K_DEVLOG, map);
+  }
   function cfgSnap() {
-    return { v: 2, t: now(), pwd: pwdHash(), disabled: disabled(), log: logCfg() };
+    var policy = logCfg();
+    // The cloud policy is not this device's consent or its effective device override.
+    try { policy.on = localStorage.getItem('wordlab_rec_remote_on') !== 'no'; } catch (e) { policy.on = false; }
+    return { v: 2, t: now(), pwd: pwdHash(), disabled: disabled(), log: policy, devlog: devLog() };
   }
   function pushCfg() {
     var body = JSON.stringify(cfgSnap());
@@ -45852,9 +45940,13 @@ try { renderHome(); } catch (e) { }
         writeJSON(K_DIS, Array.isArray(j.disabled) ? j.disabled : []);
         if (j.log && typeof j.log === 'object') {
           try {
-            localStorage.setItem('wordlab_rec', JSON.stringify(j.log));
             if (window.WLLOG && WLLOG.setCfg) WLLOG.setCfg(j.log, true);
+            else localStorage.setItem('wordlab_rec_remote_on', j.log.on === false ? 'no' : 'yes');
           } catch (e) { }
+        }
+        if (j.devlog && typeof j.devlog === 'object') {
+          writeJSON(K_DEVLOG, j.devlog);
+          writeJSON(K_DEVLOG, devLog());
         }
         writeJSON(K_META, { t: j.t || 0 });
         return true;
@@ -45963,7 +46055,7 @@ try { renderHome(); } catch (e) { }
     renderTabs();
     renderBody();
   }
-  var TABS = [['ai', 'AI 记录'], ['wlog', '网页日志'], ['use', '使用统计'], ['cloud', '云端状况'], ['feat', '功能开关'], ['set', '设置']];
+  var TABS = [['ai', 'AI 记录'], ['wlog', '网页日志'], ['dev', '设备'], ['use', '使用统计'], ['cloud', '云端状况'], ['feat', '功能开关'], ['set', '设置']];
   function renderTabs() {
     var h = '';
     for (var i = 0; i < TABS.length; i++) {
@@ -45975,10 +46067,56 @@ try { renderHome(); } catch (e) { }
       TAB = b.getAttribute('data-t'); renderTabs(); renderBody();
     };
   }
+  function renderDev(b) {
+    b.innerHTML = '<style>body[data-theme="dark"] .ad-box{--ink:#e5e7eb;--ink-2:#aeb8cc;--panel-2:#202536;color:var(--ink)}</style>' +
+      '<h5 class="ad-h5">设备日志上传权限</h5><div class="ad-k" id="adDevN">正在读取设备列表…</div><div id="adDevBox"></div>' +
+      '<p class="ad-note">允许上传仅解除远程禁用；每台设备仍须在本机主动同意，默认不采集。停止后不再采集或发送；已有队列留在本机。已同意的设备会在下次打开或 5 分钟内读取设置。</p>';
+    function failure() { var n = $('adDevN'); if (n && b.contains(n)) n.textContent = '设备列表读取失败，请检查网络后重试（未显示为空列表）'; }
+    fetch(API_LOG + '/index', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (idx) {
+      if (!idx || !idx.devices || typeof idx.devices !== 'object') throw new Error('Invalid device index');
+      if (!$('adDevBox') || !b.contains($('adDevBox'))) return;
+      var devs = Object.create(null);
+      Object.keys(idx.devices).forEach(function (id) { devs[id] = idx.devices[id]; });
+      // Viewing the admin page must not create an identifier or imply log consent.
+      var me = readJSON('wordlab_device', null);
+      if (me && me.id && !Object.prototype.hasOwnProperty.call(devs, me.id)) devs[me.id] = { name: '本机（这台设备）', count: 0 };
+      paint(devs);
+    }).catch(failure);
+    function paint(devs) {
+      var ids = Object.keys(devs), dl = devLog();
+      var n = $('adDevN'); if (n) n.textContent = '共 ' + ids.length + ' 台设备（允许不等于本机同意）';
+      var h = '<div class="ad-row" style="margin:8px 0 10px"><button type="button" class="ad-btn" id="adDevAllOn">全部允许上传</button>' +
+        '<button type="button" class="ad-btn ghost" id="adDevAllOff">全部停止上传</button></div>' +
+        '<div style="max-width:100%;overflow-x:auto"><table class="ad-tbl"><thead><tr><th>设备</th><th>最近</th><th>条数</th><th>IP / 位置</th><th>上传日志</th></tr></thead><tbody>';
+      ids.forEach(function (id) {
+        var d = devs[id] || {}, entry = dl[id], on = !(entry && entry.on === false);
+        h += '<tr><td style="overflow-wrap:anywhere;min-width:140px"><b>' + esc(d.name || id) + '</b><br><code>' + esc(id) + '</code></td>' +
+          '<td>' + (d.last ? fmtTime(d.last) : '—') + '</td><td>' + esc(String(d.count || 0)) + '</td>' +
+          '<td>' + esc((d.ip || '—') + (d.city ? ' · ' + d.city : '')) + '</td>' +
+          '<td><label class="ad-ckline"><input type="checkbox" data-dev="' + esc(id) + '"' + (on ? ' checked' : '') + '> ' + (on ? '允许（须本机同意）' : '停止') + '</label></td></tr>';
+      });
+      h += '</tbody></table></div>';
+      var box = $('adDevBox'); if (!box) return; box.innerHTML = h;
+      function sync() {
+        toast('设备权限已存本机，正在同步…');
+        pushCfg().then(function (ok) { toast(ok ? '设备权限已同步到云端' : '已存本机（云端同步失败，请重试）'); });
+        paint(devs);
+      }
+      var cbs = box.querySelectorAll('[data-dev]');
+      for (var i = 0; i < cbs.length; i++) cbs[i].onchange = function () { setDevLog(this.getAttribute('data-dev'), this.checked); sync(); };
+      $('adDevAllOn').onclick = function () { ids.forEach(function (id) { setDevLog(id, true); }); sync(); };
+      $('adDevAllOff').onclick = function () { ids.forEach(function (id) { setDevLog(id, false); }); sync(); };
+    }
+  }
+
   function renderBody() {
     var b = $('adBody'); if (!b) return;
     if (TAB === 'ai') return renderAi(b);
     if (TAB === 'wlog') return renderWlog(b);
+    if (TAB === 'dev') return renderDev(b);
     if (TAB === 'use') return renderUse(b);
     if (TAB === 'cloud') return renderCloud(b);
     if (TAB === 'feat') return renderFeat(b);
@@ -46320,7 +46458,9 @@ try { renderHome(); } catch (e) { }
   function recState() {
     var c = logCfg() || {};
     var items = c.items || {};
-    var out = { on: c.on === true, items: {} };
+    var localOn = false;
+    try { localOn = (readJSON('wordlab_rec', {}) || {}).on === true && localStorage.getItem('wordlab_log_consent_v1') === 'yes'; } catch (e) { }
+    var out = { on: localOn, items: {} };
     for (var i = 0; i < REC_ORDER.length; i++) {
       var k = REC_ORDER[i], v = items[k];
       out.items[k] = !(v === false || v === 0 || v === '0' || v === 'false');
@@ -46474,6 +46614,9 @@ try { renderHome(); } catch (e) { }
   var K_Q = 'wordlab_logq';
   var K_REC = 'wordlab_rec';
   var K_CONSENT = 'wordlab_log_consent_v1';
+  var K_REMOTE = 'wordlab_rec_remote_on';
+  var K_DEVLOG = 'wordlab_devlog';
+  var remoteTimer = null, remoteSeq = 0;
   var ITEMS = ['page', 'ai', 'word', 'device', 'net', 'ip', 'err'];
   var BATCH = 20;
   var GAP = 5 * 60 * 1000;
@@ -46485,9 +46628,16 @@ try { renderHome(); } catch (e) { }
   function now() { return Date.now(); }
 
   /* ---------- 采集开关 ---------- */
+  function localEnabled() {
+    return ls(K_CONSENT) === 'yes' && jp(ls(K_REC), {}).on === true;
+  }
+  function devOverride() {
+    var d = jp(ls(K_DEV), null), map = jp(ls(K_DEVLOG), {});
+    return d && d.id && Object.prototype.hasOwnProperty.call(map, d.id) ? map[d.id] : null;
+  }
   function cfg() {
-    var c = jp(ls(K_REC), null) || {};
-    var out = { on: c.on === true && ls(K_CONSENT) === 'yes', items: {} };
+    var c = jp(ls(K_REC), {}), override = devOverride();
+    var out = { on: localEnabled() && ls(K_REMOTE) !== 'no' && !(override && override.on === false), items: {} };
     for (var i = 0; i < ITEMS.length; i++) {
       var k = ITEMS[i];
       out.items[k] = (c.items && c.items[k] !== undefined) ? !!c.items[k] : true;
@@ -46495,14 +46645,55 @@ try { renderHome(); } catch (e) { }
     return out;
   }
   function setCfg(patch, fromRemote) {
-    var c = cfg(), p = patch || {};
+    var c = jp(ls(K_REC), {}), p = patch || {};
+    c.items = cfg().items;
     if (p.on !== undefined) {
-      c.on = !!p.on;
-      if (!fromRemote) ss(K_CONSENT, c.on ? 'yes' : 'no');
+      if (fromRemote) ss(K_REMOTE, p.on === false ? 'no' : 'yes');
+      else { c.on = p.on === true; ss(K_CONSENT, c.on ? 'yes' : 'no'); }
     }
-    if (p.items) for (var k in p.items) if (c.items[k] !== undefined && p.items[k] !== undefined) c.items[k] = !!p.items[k];
-    ss(K_REC, JSON.stringify(c));
-    return c;
+    if (p.items) ITEMS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(p.items, k)) c.items[k] = !!p.items[k]; });
+    ss(K_REC, JSON.stringify({ on: c.on === true, items: c.items }));
+    syncRemoteTimer();
+    return cfg();
+  }
+  function syncRemoteTimer() {
+    if (!localEnabled()) {
+      if (remoteTimer !== null) clearInterval(remoteTimer);
+      remoteTimer = null; remoteSeq++;
+    } else if (remoteTimer === null) {
+      remoteTimer = setInterval(refreshRemote, GAP);
+    }
+  }
+  function refreshRemote() {
+    if (!localEnabled()) return Promise.resolve(false);
+    var token = ++remoteSeq;
+    return new Promise(function (resolve) {
+      var settled = false;
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var deadline = setTimeout(function () {
+        if (settled) return; settled = true;
+        if (controller) controller.abort();
+        resolve(false);
+      }, 10000);
+      function finish(value) { if (settled) return; settled = true; clearTimeout(deadline); resolve(value); }
+      try {
+        fetch(API + '/api/state?key=admin', { cache: 'no-store', signal: controller ? controller.signal : undefined })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(function (j) {
+            if (settled || token !== remoteSeq || !localEnabled() || !j || typeof j !== 'object') return finish(false);
+            if (j.devlog && typeof j.devlog === 'object') {
+              var out = Object.create(null);
+              Object.keys(j.devlog).forEach(function (id) {
+                var entry = j.devlog[id];
+                if (entry && typeof entry.on === 'boolean') out[id] = { on: entry.on };
+              });
+              ss(K_DEVLOG, JSON.stringify(out));
+            }
+            if (j.log && typeof j.log === 'object') setCfg(j.log, true);
+            finish(true);
+          }).catch(function () { finish(false); });
+      } catch (e) { finish(false); }
+    });
   }
   function allow(kind) {
     var c = cfg();
@@ -46549,6 +46740,7 @@ try { renderHome(); } catch (e) { }
     };
   }
   function deviceInfo() {
+    if (!cfg().on) return null;
     var d = devId();
     var net = netInfo();
     return {
@@ -46763,6 +46955,8 @@ try { renderHome(); } catch (e) { }
     booted = true;
     hookStorage();
     hookErr();
+    syncRemoteTimer();
+    if (localEnabled()) refreshRemote();
     var tries = 0;
     var tmr = setInterval(function () {
       hookGo();
@@ -46786,6 +46980,7 @@ try { renderHome(); } catch (e) { }
 
   window.WLLOG = {
     add: add, flush: flush, beacon: beacon, queue: queue, cfg: cfg, setCfg: setCfg,
+    devOverride: devOverride, refreshRemote: refreshRemote,
     device: deviceInfo, pageName: pageName, api: API, items: ITEMS.slice()
   };
 
