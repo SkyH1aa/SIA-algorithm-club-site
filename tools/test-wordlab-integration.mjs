@@ -32,7 +32,7 @@ assert.ok(scripts >= 2, 'compile the original inline application without executi
 
 const defaultsSource = page.slice(page.indexOf('/* ===== ng-defaults.js ===== */'), page.indexOf('/* ===== ng-sitecfg.js ===== */'));
 assert.ok(defaultsSource.length > 0, 'updated member defaults are present');
-assert.ok(/<meta name="wordlab-source" content="1130-47910c6035329a67">/.test(page));
+assert.ok(/<meta name="wordlab-source" content="1201-5346a7df54fb46c9">/.test(page));
 assert.ok(!/(?:["']wordlab_aiKey["']|\bwordlab_aiKey)\s*:\s*["'][^"']+/.test(defaultsSource), 'factory settings contain no default AI key');
 function defaults(initial = {}, session = new Map()) {
   const data = new Map(Object.entries(initial)), reloads = [];
@@ -99,9 +99,9 @@ assert.equal(restored.reloads.length, 0, 'completed migration does not reload ag
 const updated = defaults({
   ...Object.fromEntries(migrated.data), wordlab_pwdhash: 'existing-password-hash'
 });
-assert.equal(updated.data.get('wordlab_v1'), migrated.data.get('wordlab_v1'), '1130 retains the existing vocabulary migration marker');
-assert.equal(updated.data.get('wordlab_pwdhash'), 'existing-password-hash', '1130 does not repeat factory password clearing');
-assert.equal(updated.reloads.length, 0, '1130 does not require a new defaults reload');
+assert.equal(updated.data.get('wordlab_v1'), migrated.data.get('wordlab_v1'), '1201 retains the existing vocabulary migration marker');
+assert.equal(updated.data.get('wordlab_pwdhash'), 'existing-password-hash', '1201 does not repeat factory password clearing');
+assert.equal(updated.reloads.length, 0, '1201 does not require a new defaults reload');
 const corrupt = defaults({ wordlab_v1: '{incomplete', wordlab_log: prior.wordlab_log });
 assert.equal(corrupt.data.get('wordlab_v1'), '{incomplete', 'invalid existing vocabulary remains recoverable');
 assert.equal(corrupt.data.get('wordlab_log'), prior.wordlab_log);
@@ -281,10 +281,10 @@ function worker(source, scope, cacheNames, offline = false) {
 const scope = 'https://example.test/SIA-algorithm-club-site/public/member-works/wordlab/';
 const prefix = `wordlab-${scope}-`;
 const wordlabSource = await read('public/member-works/wordlab/sw.js');
-const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', `${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`, `${prefix}v6`, `${prefix}v7`, `${prefix}v8`];
+const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', ...Array.from({ length: 9 }, (_, i) => `${prefix}v${i + 1}`)];
 const app = worker(wordlabSource, scope, cacheNames);
 await app.activate();
-assert.deepEqual(app.deleted, [`${prefix}v1`, `${prefix}v2`, `${prefix}v3`, `${prefix}v4`, `${prefix}v5`, `${prefix}v6`, `${prefix}v7`], 'WordLab deletes only its own obsolete caches and retains v8');
+assert.deepEqual(app.deleted, Array.from({ length: 8 }, (_, i) => `${prefix}v${i + 1}`), 'WordLab deletes only its own obsolete caches and retains v9');
 for (const file of ['WordLab.html', 'manifest.webmanifest', 'pwa/icon-192.png', 'pwa/icon-512.png']) {
   assert.equal(await (await app.request(scope + file)).text(), 'online');
 }
@@ -677,7 +677,7 @@ assert.equal(moving.requests.length, 0, 'moving courses requires a separate expl
 
 // 1128 admin/log regression: all network operations stay inside this offline VM.
 const adminSource = between('/* ===== ng-admin.js ===== */', '/* ===== ng-log.js ===== */');
-const logSource = between('/* ===== ng-log.js ===== */', '/* ===== ng-uikit.js ===== */');
+const logSource = between('/* ===== ng-log.js ===== */', '/* ===== ng-morphicons.js ===== */');
 assert.ok(!/\/api\/balance|function aiKey\(|getItem\(['"]wordlab_aiKey/.test(adminSource), 'admin never forwards API credentials to the course service');
 assert.ok(!/API \+ '\/api\/log/.test(adminSource), 'admin log URLs are not nested under the state endpoint');
 assert.ok(/var API_LOG = 'https:\/\/wordlab-api\.pages\.dev\/api\/log'/.test(adminSource));
@@ -975,4 +975,5 @@ for (const request of [...logs.requests, ...summaries.requests]) {
 }
 
 await import('./test-wordlab-1130.mjs');
-console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v8 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries, 1129 loading/device policy/consent matrix/failure/timeout/late-response regressions passed.`);
+await import('./test-wordlab-1201.mjs');
+console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v9 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries, 1129 loading/device policy/consent matrix/failure/timeout/late-response regressions and 1201 cancellation/UI regressions passed.`);

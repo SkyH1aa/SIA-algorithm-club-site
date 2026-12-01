@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WordLab · 多语言词库 · OCR · 闯关</title>
-<meta name="wordlab-source" content="1130-47910c6035329a67">
+<meta name="wordlab-source" content="1201-5346a7df54fb46c9">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3EW%3C/text%3E%3C/svg%3E">
 <style>
 :root{--wl-bg:transparent;--dx:0px;--dy:0px;
@@ -30932,6 +30932,8 @@ body.no-motion #chatWin .chat-dots i, body.no-motion #p-aichat .chat-dots i {
 @media (prefers-reduced-motion: reduce) {
   body.no-motion #chatWin .chat-msg, body.no-motion #p-aichat .chat-msg { animation: none !important; }
 }
+.chat-status{display:inline-block;min-height:1.35em;vertical-align:middle}
+.chat-status.wl-gm{min-width:1px}
 /* ===== ng-quiz.css ===== */
 ﻿
 /* ── AI 题目练习 ── */
@@ -31631,6 +31633,43 @@ html.gl3-preview #fxbgPanel { z-index: 9600; }
   .wl-del:hover::before{opacity:0;font-size:1px}
 }
 
+/* ── 复用行内删除按钮模板：「清除对话记录」常显版 ─────────────── */
+.wl-del-wrap-wide{width:auto;justify-content:flex-end}
+.wl-del.wl-del-wide{
+  width:auto;min-width:0;height:40px;padding:0 16px;gap:8px;
+  border-radius:999px;background-color:rgb(20,20,20);white-space:nowrap;
+}
+.wl-del.wl-del-wide:hover{
+  width:auto;min-width:0;border-radius:999px;
+  background-color:rgb(255,69,69);box-shadow:0 8px 20px rgba(255,69,69,.35);
+}
+.wl-del.wl-del-wide::before{
+  position:static;left:auto;top:auto;transform:none;
+  font-size:13px;opacity:1;letter-spacing:.3px;content:attr(data-wltip);white-space:nowrap;
+}
+.wl-del.wl-del-wide:hover::before{font-size:13px;opacity:1}
+.wl-del.wl-del-wide .wl-del-ico,
+.wl-del.wl-del-wide:hover .wl-del-ico{transform:none!important;width:13px}
+
+/* ---------- W6：圆形展开按钮（后台清空/删除）
+   模板来自 Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/thin-duck-22
+   MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) ---------- */
+button.wl-rbtn:hover{width:var(--w,196px);min-width:var(--w,196px);max-width:var(--w,196px);border-radius:40px}
+button.wl-rbtn:hover .wl-rbtn-sign{width:30%;padding-left:20px}
+button.wl-rbtn:hover .wl-rbtn-text{opacity:1;width:70%;padding-right:10px}
+button.wl-rbtn:active{transform:translate(2px,2px)}
+button.wl-rbtn:focus-visible{outline:2px solid #5b6cff;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){button.wl-rbtn{transition-duration:.12s}}
+
+/* ---------- W7：行内删除模板的长文案变体（同一个 .wl-del，只改展开宽度与文字） ---------- */
+.wl-del.wl-del-long:hover{width:var(--w,160px)}
+.wl-del.wl-del-long::before{content:attr(data-label);font-size:12.5px;white-space:nowrap}
+.wl-del-wrap.wl-del-wrap-wide{width:auto;justify-content:flex-end}
+
+/* W8：长文案按钮已在胶囊里显示文字，关掉 uikit 的 CSS 气泡（[data-wltip]:hover::after） */
+.wl-del.wl-del-long:hover::after,
+.wl-del.wl-del-long:focus::after{content:none!important;display:none!important}
+
 /* ===== ng-uikit.css ===== */
 /* ===================================================================
    ng-uikit.css —— 从 uiverse.io 拿来的控件皮肤（各自已改类名做 scope）
@@ -31723,6 +31762,149 @@ html.gl3-preview #fxbgPanel { z-index: 9600; }
   .wl-ub{transition-duration:.01s}
 }
 
+/* ===== 字变形过渡（Morph Swap）——仿 morphicons 的逐字形变 ===== */
+.wl-morph{position:relative;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;vertical-align:middle;overflow:hidden}
+.wl-morph .wl-mo,.wl-morph .wl-mn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.wl-morph .wl-mn{position:absolute;left:0;top:0;right:0;bottom:0}
+.wl-morph .wl-mc{display:inline-block;will-change:transform,opacity;transform-origin:50% 60%}
+.wl-morph.is-out .wl-mo .wl-mc{opacity:0;transform:translateY(-52%) rotateX(-72deg) scale(.94);transition:opacity .18s ease,transform .26s cubic-bezier(.5,0,.75,0);transition-delay:calc(var(--i)*6ms)}
+.wl-morph .wl-mn .wl-mc{opacity:0;transform:translateY(58%) rotateX(72deg) scale(.94)}
+.wl-morph.is-in .wl-mn .wl-mc{opacity:1;transform:none;transition:opacity .3s ease,transform .42s cubic-bezier(.2,.9,.25,1.05);transition-delay:calc(var(--i)*16ms + 40ms)}
+/* 图标位形变（音效圆钮这类只有一个图标的） */
+.wl-morph.is-out .wl-mn .wl-mc{opacity:0}
+@media (prefers-reduced-motion:reduce){
+  .wl-morph .wl-mc{transition:none!important;opacity:1!important;transform:none!important}
+  .wl-morph .wl-mo{display:none}
+}
+/* 发送按钮忙碌态：转一圈的小圈 + 变宽的按钮 */
+#chatSend.is-busy{background-image:linear-gradient(90deg,#6b5cff,#8b7bff);letter-spacing:.5px}
+#chatSend.is-busy{position:relative}
+#chatSend.is-busy::before{content:'';position:absolute;left:16px;top:50%;margin-top:-7px;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;animation:wlSpin .8s linear infinite}
+@keyframes wlSpin{to{transform:rotate(360deg)}}
+
+.wl-pop{animation:wlPop .42s cubic-bezier(.2,.9,.25,1.2)}
+@keyframes wlPop{0%{transform:scale(1) rotate(0)}45%{transform:scale(1.16) rotate(-14deg)}100%{transform:scale(1) rotate(0)}}
+
+/* 字形形变（morphicons 风格）：同位置两层文字，SVG 位移滤镜先扭后还原 + 交叉溶解 */
+.wl-gm{position:relative}
+.wl-gm .gm-defs{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none}
+.wl-gm .gm-l{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;
+  white-space:nowrap;pointer-events:none;will-change:opacity,transform;transform-origin:50% 50%}
+.wl-gm .gm-a{opacity:1}
+.wl-gm .gm-b{opacity:0}
+
+/* ── 发送按钮：图标 + 文字（morphicons 真形变） ──────────────── */
+#chatSend{display:flex;align-items:center;justify-content:center;gap:10px}
+#chatSend .mx-send{width:18px;height:18px;flex:0 0 auto;margin-right:0;display:block;fill:currentColor;stroke:none}
+#chatSend .mx-txt{position:relative;display:inline-block;line-height:1.1}
+#chatSend.is-busy::before{left:12px}
+
+/* ── 红色药丸操作钮（退出登录同款语言，铺到后台危险操作） ───────────── */
+.wl-redbtn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  border:0;border-radius:999px;background:#ff4b3e;color:#fff;font:inherit;font-weight:700;
+  height:34px;padding:0 16px;cursor:pointer;line-height:1;
+  transition:background .18s ease,box-shadow .22s ease,transform .1s ease;
+}
+.wl-redbtn:hover{background:#ff5b4f;box-shadow:0 10px 22px rgba(255,75,62,.28)}
+.wl-redbtn:active{transform:translateY(2px) scale(.985)}
+.wl-redbtn::before{
+  content:'';width:15px;height:15px;flex:0 0 auto;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512'><path d='M135.2 17.7C140.6 6.8 151.7 0 163.8 0H284.2c12.1 0 23.2 6.8 28.6 17.7L320 32h96c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 96 0 81.7 0 64S14.3 32 32 32h96l7.2-14.3zM32 128H416L394.8 467c-1.6 25.3-22.6 45-47.9 45H101.1c-25.3 0-46.3-19.7-47.9-45L32 128z'/></svg>") center/contain no-repeat;
+          mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512'><path d='M135.2 17.7C140.6 6.8 151.7 0 163.8 0H284.2c12.1 0 23.2 6.8 28.6 17.7L320 32h96c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 96 0 81.7 0 64S14.3 32 32 32h96l7.2-14.3zM32 128H416L394.8 467c-1.6 25.3-22.6 45-47.9 45H101.1c-25.3 0-46.3-19.7-47.9-45L32 128z'/></svg>") center/contain no-repeat;
+}
+.wl-redbtn.sm{height:28px;padding:0 12px;font-size:12.5px;gap:6px}
+.wl-redbtn.sm::before{width:12px;height:12px}
+.wl-redbtn.wl-pop{animation:wlPop .28s ease}
+
+/* 药丸强制生效：站内 #p-bank .btn 之类选择器特异性更高，需要 !important */
+.wl-redbtn, .wl-redbtn.sm, .wl-redbtn.wl-pop {
+  background: #ff4b3e !important;
+  background-image: none !important;
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: 0 3px 10px rgba(255, 75, 62, .28) !important;
+}
+.wl-redbtn:hover { background: #ff5b4f !important; box-shadow: 0 6px 18px rgba(255, 75, 62, .34) !important; }
+.wl-redbtn:active { transform: translateY(2px) !important; }
+.wl-redbtn::before {
+  content: ''; width: 15px; height: 15px; flex: 0 0 auto; background: currentColor;
+  -webkit-mask: var(--wl-bin) center/contain no-repeat; mask: var(--wl-bin) center/contain no-repeat;
+}
+
+/* 垃圾桶图标（填充版）：用 mask 变量，避免出现白方块 */
+:root { --wl-bin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M9 3h6l1 2h4v2H4V5h4l1-2zM6.2 8h11.6l-1.05 12.1a1.2 1.2 0 0 1-1.2 1.1H8.45a1.2 1.2 0 0 1-1.2-1.1L6.2 8zm3.3 2.4v8.2h1.6v-8.2H9.5zm3.1 0v8.2h1.6v-8.2h-1.6z'/%3E%3C/svg%3E"); }
+
+/* ── 圆形图标按钮（删除类）+ 悬停提示 ─────────────────────── */
+.wl-iconbtn{width:40px;height:40px;border:0;border-radius:50%;background:#12141c;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;padding:0;transition:transform .16s ease,background .16s ease,box-shadow .16s ease}
+.wl-iconbtn::before{content:'';width:17px;height:17px;background:currentColor;-webkit-mask:var(--wl-bin) center/contain no-repeat;mask:var(--wl-bin) center/contain no-repeat}
+.wl-iconbtn:hover{background:#ff4b3e;box-shadow:0 8px 20px rgba(255,75,62,.34);transform:translateY(-1px)}
+.wl-iconbtn:active{transform:translateY(1px) scale(.96)}
+.wl-iconbtn.sm{width:32px;height:32px}
+.wl-iconbtn.sm::before{width:14px;height:14px}
+
+[data-wltip]{position:relative}
+[data-wltip]:hover::after{
+  content:attr(data-wltip);position:absolute;right:0;bottom:calc(100% + 8px);
+  background:#1d2130;color:#fff;font-size:12.5px;line-height:1;padding:8px 10px;border-radius:8px;
+  white-space:nowrap;box-shadow:0 10px 26px rgba(0,0,0,.28);z-index:9;pointer-events:none;
+}
+
+#adTip{position:fixed;left:0;top:0;background:#1d2130;color:#fff;font-size:12.5px;line-height:1;
+  padding:8px 10px;border-radius:8px;white-space:nowrap;box-shadow:0 10px 26px rgba(0,0,0,.3);
+  opacity:0;transform:translateY(4px);transition:opacity .15s ease,transform .15s ease;
+  pointer-events:none;z-index:2147483000}
+#adTip.on{opacity:1;transform:none}
+
+/* ---------- W4：单词悬停卡（Uiverse.io by Amine-maker - https://uiverse.io/Amine-maker/tasty-panda-0
+   MIT License, Copyright (c) Amine-maker (amine djennadi) ---------- */
+.wl-gcard{
+  position:fixed;left:0;top:0;z-index:2147482900;width:240px;padding:2px;
+  border-radius:18px;background:#fff;overflow:hidden;pointer-events:none;
+  box-shadow:0 0 0 2px #b0dbbf,1px 4px 5px 4px #ededed54;
+  opacity:0;transform:scale(.25);transform-origin:50% 100%;filter:blur(10px);
+}
+.wl-gcard.on{animation:wlgIn .36s cubic-bezier(.34,1.2,.36,1) both}
+@keyframes wlgIn{
+  0%{opacity:0;transform:scale(.25);filter:blur(10px)}
+  12%{opacity:1;transform:scale(.94);filter:blur(7px)}
+  100%{opacity:1;transform:scale(1);filter:blur(0)}
+}
+.wlg-inner{position:relative;min-height:92px;border-radius:16px;border:2px solid #2d2d2d45;background:#cfe6d5;overflow:hidden}
+.wlg-map{position:absolute;inset:0;opacity:.55;background:
+  radial-gradient(circle at 78% 22%,#f4fdf5 0 16%,transparent 58%),
+  repeating-linear-gradient(118deg,#c7e0ce 0 24px,#d5ebda 24px 26px,#cbe4d2 26px 52px)}
+.wlg-pin{position:absolute;top:9px;right:11px;width:11px;height:11px;border-radius:50%;
+  background:#226630;border:3px solid #fff;box-shadow:0 0 8px 4px #c1c1c170;animation:wlgPulse 3s infinite}
+@keyframes wlgPulse{
+  0%{transform:scale(.95);box-shadow:0 0 0 0 rgba(72,72,72,.7),0 0 8px 5px #d9d9d980}
+  70%{transform:scale(1);box-shadow:0 0 0 10px rgba(72,72,72,0),0 0 8px 5px #d9d9d980}
+  100%{transform:scale(.95);box-shadow:0 0 0 0 rgba(72,72,72,0),0 0 8px 5px #d9d9d980}
+}
+.wlg-cloud{position:absolute;border-radius:50%;background:#ffffff9c;filter:blur(5px);opacity:.7;animation:wlgCloud 34s ease infinite}
+.wlg-cloud.c1{width:26px;height:9px;bottom:14px;left:-8px;animation-duration:26s}
+.wlg-cloud.c2{width:40px;height:12px;bottom:34px;right:-16px;animation-duration:40s;background:#ebebebc4}
+.wlg-cloud.c3{width:24px;height:9px;top:62px;left:8px;animation-duration:30s}
+@keyframes wlgCloud{from{transform:translateX(-26px)}to{transform:translateX(38px)}}
+.wlg-body{position:relative;z-index:2;padding:12px 14px 13px;padding-right:34px}
+.wlg-head{display:flex;align-items:baseline;flex-wrap:nowrap;gap:0;overflow:hidden}
+.wlg-w{font-size:17px;line-height:1.2;font-weight:700;color:#20452a;letter-spacing:.2px;white-space:nowrap;text-shadow:0 1px 0 #fff}
+.wlg-ph{font-size:11.5px;color:#3f7a4d;margin-left:7px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wlg-pos{font-size:11px;color:#4c7a5a;margin-left:6px;font-weight:600}
+.wlg-m{margin-top:6px;font-size:12.5px;line-height:1.45;color:#2f5238;max-height:72px;overflow:auto;scrollbar-width:thin}
+.wlg-m::-webkit-scrollbar{width:6px}
+.wlg-m::-webkit-scrollbar-thumb{background:#b6d2bd;border-radius:3px}
+@media (max-width:480px){ .wl-gcard{width:200px} }
+
+/* ---------- W5：出场动画（单词卡消失） ---------- */
+.wl-gcard.out{animation:wlgOut .2s cubic-bezier(.4,0,1,1) both}
+@keyframes wlgOut{
+  0%  {opacity:1; transform:scale(1);   filter:blur(0)}
+  100%{opacity:0; transform:scale(.85) translateY(6px); filter:blur(6px)}
+}
+@media (prefers-reduced-motion: reduce){ .wl-gcard.out{animation-duration:.12s} }
+
 
 /* Public-site accessibility and small-screen bounds for the new controls. */
 /* The legacy dark --ink is a surface token, not a readable text color. */
@@ -31740,6 +31922,25 @@ body[data-theme] .ad-box .ad-tab,body[data-theme] .ad-box .ad-x{opacity:1}
 .wl-del:hover{background-color:#c2410c}
 .wl-logout{background-color:#c2410c}
 @media(prefers-reduced-motion:reduce){.wl-sfx>label,.wl-del,.wl-del *,.wl-del::before,.wl-logout,.wl-logout *,.wl-ub{transition:none!important}}
+
+/* 1201 public-site bounds, readable destructive actions and reduced motion. */
+.wl-redbtn,.wl-redbtn.sm,.wl-redbtn.wl-pop,.wl-redbtn:hover{background:#c2410c!important;color:#fff!important}
+.wl-del:hover{background-color:#c2410c}
+.wl-del-long:focus-visible{width:var(--w,160px);outline:2px solid var(--brand);outline-offset:3px}
+.wl-del-long:focus-visible::before{opacity:1;font-size:12.5px}
+.wl-del-long:focus-visible .wl-del-ico{transform:translateY(60%)}
+.wl-gcard{max-width:calc(100vw - 24px);box-sizing:border-box}
+.wlg-body{overflow-wrap:anywhere}.wlg-w{overflow-wrap:anywhere}
+.wlg-ph,.wlg-pos{color:#315c3c}
+#chatSend .mx-txt{min-width:2em;min-height:1.1em}
+#chatStatus.wl-gm{min-height:1.35em}
+#adTip{max-width:calc(100vw - 16px);box-sizing:border-box;white-space:normal}
+[data-wltip]:hover::after{display:none}
+body[data-theme="dark"] .wl-gcard{background:var(--panel);box-shadow:0 0 0 2px var(--line)}
+body[data-theme="dark"] .wlg-inner{background:var(--panel2);border-color:var(--line)}
+body[data-theme="dark"] .wlg-map{opacity:.08}
+body[data-theme="dark"] .wlg-w,body[data-theme="dark"] .wlg-m,body[data-theme="dark"] .wlg-ph,body[data-theme="dark"] .wlg-pos{color:var(--txt)}
+@media(prefers-reduced-motion:reduce){.wl-pop,#chatSend.is-busy::before,.wlg-pin,.wlg-cloud{animation:none!important}.wl-gm *,.wl-rbtn{transition:none!important}}
 </style>
 <script id="ng-bundle">
 /* ===== ng-loading.js ===== */
@@ -39859,6 +40060,13 @@ try { renderHome(); } catch (e) { }
       }
     } catch (e) { if (e && /模型名不对/.test(e.message)) throw e; }
     var ctrl = new AbortController();
+    var userAbort = false;
+    function userCancel() { userAbort = true; ctrl.abort(); }
+    /* 外部可传 opts.signal：让「停止」能真的中断请求 */
+    if (opts.signal) {
+      if (opts.signal.aborted) { userAbort = true; try { ctrl.abort(); } catch (e) { } }
+      else opts.signal.addEventListener('abort', userCancel, { once: true });
+    }
     var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, opts.timeout || 90000);
     try {
       var body = {
@@ -39881,11 +40089,12 @@ try { renderHome(); } catch (e) { }
       if (!out) throw new Error('AI 返回了空内容');
       return out;
     } catch (e) {
-      if (e && e.name === 'AbortError') throw new Error('请求超时（90 秒）');
+      if (e && e.name === 'AbortError') throw new Error(userAbort ? '已停止生成' : '请求超时（90 秒）');
       if (e && e.message === 'Failed to fetch') throw new Error('连不上接口：检查地址、网络，或换成可用的代理地址');
       throw e;
     } finally {
       clearTimeout(timer);
+      if (opts.signal) opts.signal.removeEventListener('abort', userCancel);
     }
   }
 
@@ -40239,6 +40448,8 @@ try { renderHome(); } catch (e) { }
   }
   var hist = [];          /* [{role, text, img?}] */
   var pendingImg = null;  /* dataURL */
+  var CUR_CTL = null;      /* 本轮请求的 AbortController，供「停止」使用 */
+  var STOPPED = false;     /* 用户点了「停止」：即使网络当晚才回来，也不再把结果写进记录 */
   var pendingDoc = null;  /* {name, text} 待发送的文档附件 */
   var docBody = null;     /* {name, text} 最近一次发送的文档正文（不进对话记录） */
   var lastParsed = [];    /* 解析出的词条 */
@@ -40269,9 +40480,29 @@ try { renderHome(); } catch (e) { }
 
   function $(id) { return document.getElementById(id); }
   function A() { return window.AIP; }
+  /* 发送按钮三态：发送 / 正在生成… / 停止（点一下中止） */
+  function sendState(mode) {
+    var b = $('chatSend'); if (!b) return;
+    var txt = mode === 'busy' ? '停止' : '发送';
+    b.dataset.mode = mode || 'idle';
+    b.classList.toggle('is-busy', mode === 'busy');
+    b.title = mode === 'busy' ? '正在生成，点一下停止' : '发送（Enter）';
+    var _tEl = document.getElementById('chatSendTxt') || b;
+    if (window.WLUIKIT && WLUIKIT.morphSwap) { try { WLUIKIT.morphSwap(_tEl, txt); return; } catch (e) { } }
+    b.textContent = txt;
+  }
+  function stopGen() {
+    STOPPED = true;
+    if (!CUR_CTL) return;
+    try { CUR_CTL.abort(); } catch (e) { }
+  }
+
   function st(msg, bad) {
     var el = $('chatStatus'); if (!el) return;
-    el.textContent = msg || ''; el.style.color = bad ? 'var(--bad)' : 'var(--sub)';
+    el.style.color = bad ? 'var(--bad)' : 'var(--sub)';
+    var t = msg || '';
+    if (window.WLUIKIT && WLUIKIT.morphSwap) { try { WLUIKIT.morphSwap(el, t); return; } catch (e) { } }
+    el.textContent = t;
   }
 
   var SYS = [
@@ -40792,6 +41023,7 @@ try { renderHome(); } catch (e) { }
   }
 
   async function send() {
+    if (CUR_CTL) return;
     var inp = $('chatInput');
     var typed = (inp && inp.value || '').trim();
     if (!typed && !pendingImg && !pendingDoc) { st('写点什么，或先附一张图片 / 一份文档。', true); return; }
@@ -40829,6 +41061,9 @@ try { renderHome(); } catch (e) { }
       }
     }
 
+    var ctl = new AbortController(); CUR_CTL = ctl; STOPPED = false;
+    sendState('busy');
+    try {
     if (img && !isVisionModel()) {
       var okOcr = await toOcr('');
       if (okOcr) {
@@ -40837,12 +41072,12 @@ try { renderHome(); } catch (e) { }
         if (tail0 && tail0.img) { tail0.img = ''; tail0.text += ocrNote; saveHist(); paintThread(); }
       }
     }
-    st('AI 正在思考…');
+    if (STOPPED) { st('已停止生成。'); return; }
+    st('AI 正在生成…');
     typing = true; showTyping(true);
     var it = intentOf(typed || text);
     if (!typed && docBody && docBody.name) it = (it === 'chat' ? 'words' : it);
-    var btn = $('chatSend'); if (btn) btn.disabled = true;
-    try {
+    var btn = $('chatSend');
       var msgs = [{ role: 'system', content: SYS }];
       hist.slice(-10).forEach(function (m) {
         if (m.role === 'user') {
@@ -40870,19 +41105,22 @@ try { renderHome(); } catch (e) { }
       }
       var raw;
       try {
-        raw = await A().call(msgs, { timeout: 150000, maxTokens: 8192 });
+        raw = await A().call(msgs, { timeout: 150000, maxTokens: 8192, signal: ctl.signal });
+      if (STOPPED) { st('已停止生成。'); return; }
       } catch (err) {
         var msg = String(err && err.message || '');
         var looksImg = /image|vision|multimodal|content|400|不支持/i.test(msg);
-        if (img && looksImg && await toOcr('模型不接受图片')) {
+        if (!STOPPED && img && looksImg && await toOcr('模型不接受图片')) {
+          if (STOPPED) throw new Error('已停止生成');
           img = '';
           var t2 = hist[hist.length - 1];
           if (t2) { t2.img = ''; t2.text = (t2.text || '') + ocrNote; saveHist(); paintThread(); }
           var last = msgs.length - 1;
           msgs[last] = { role: 'user', content: ocrNote ? ('（图片经本地 OCR 得到文字）' + ocrNote) : (hist[hist.length - 1].text || '') };
-          raw = await A().call(msgs, { timeout: 150000, maxTokens: 8192 });
+          raw = await A().call(msgs, { timeout: 150000, maxTokens: 8192, signal: ctl.signal });
         } else throw err;
       }
+      if (STOPPED) { st('已停止生成。'); return; }
       var rawStr = String(raw || '');
       var looksQuiz = /"questions"\s*:/.test(rawStr);
       var looksWords = /"words"\s*:/.test(rawStr);
@@ -40911,11 +41149,20 @@ try { renderHome(); } catch (e) { }
         st(it === 'chat' ? '回复已收到。' : (it === 'quiz' ? '没解析到题目，再试一次或写明科目/主题。' : '回复已收到（没解析到词表）。'));
       }
     } catch (e) {
-      var msg = '出错了：' + (e.message || e);
-      bubble('assistant', msg);
-      hist.push({ role: 'assistant', text: msg }); saveHist();
-      st(msg, true);
-    } finally { typing = false; showTyping(false); if (btn) btn.disabled = false; }
+      var em = String(e && e.message || e);
+      if (STOPPED || em === '已停止生成') {
+        /* 用户主动点了「停止」：只在状态条上提示，不往聊天记录里塞假回复 */
+        st('已停止生成。');
+      } else {
+        var msg = '出错了：' + em;
+        bubble('assistant', msg);
+        hist.push({ role: 'assistant', text: msg }); saveHist();
+        st(msg, true);
+      }
+    } finally {
+      typing = false; showTyping(false); CUR_CTL = null; sendState('idle');
+      var btn = $('chatSend'); if (btn) btn.disabled = false;
+    }
   }
 
   /* 只要词表：强制重问一次，格式最稳 */
@@ -41184,7 +41431,10 @@ try { renderHome(); } catch (e) { }
     }
     $('chatPlus').onclick = function () { $('chatFile').click(); };
     $('chatFile').onchange = function () { attach(this.files && this.files[0]); this.value = ''; };
-    $('chatSend').onclick = send;
+    $('chatSend').onclick = function () {
+      if ($('chatSend').dataset.mode === 'busy') { stopGen(); st('正在停止…'); return; }
+      send();
+    };
     $('chatStrict').onclick = strictWords;
     $('chatCfg').onclick = function () { go('bank'); setTimeout(function () { try { A().card(); } catch (e) { } }, 300); };
     $('chatClear').onclick = function () { hist = []; lastParsed = []; saveHist(); paintThread(); paintImport(); st('对话已清空'); };
@@ -45007,7 +45257,8 @@ try { renderHome(); } catch (e) { }
     var b = $('wlRoleBadge');
     if (b) {
       b.textContent = SESSION ? (SESSION.role === 'teacher' ? '👩‍🏫 教师' : '🎒 学生') : '';
-      b.style.display = SESSION ? '' : 'none';
+      /* 快捷栏已有切换钮（#qbRole）时，顶栏这个只做冗余，隐藏掉避免两个入口 */
+      b.style.display = (SESSION && !$('qbRole')) ? '' : 'none';
     }
     syncRoleUi();
   }
@@ -45020,8 +45271,8 @@ try { renderHome(); } catch (e) { }
       '<div class="wl-card" role="dialog" aria-modal="true">' +
       '  <div class="wl-brand"><span class="wl-logo">W</span><div>WordLab<span class="wl-sub">登录后开始使用</span></div></div>' +
       '  <div class="wl-role">' +
-      '    <button type="button" class="wl-rbtn on" data-role="student">🎒 学生</button>' +
-      '    <button type="button" class="wl-rbtn" data-role="teacher">👩‍🏫 教师</button>' +
+      '    <button type="button" class="wl-rbtn on" data-role="student"><span class="wl-rbi">🎒</span><span class="wl-rbt">学生</span></button>' +
+      '    <button type="button" class="wl-rbtn" data-role="teacher"><span class="wl-rbi">👩‍🏫</span><span class="wl-rbt">教师</span></button>' +
       '  </div>' +
       '  <label class="wl-row"><span>账号</span><input id="wlUser" class="inp" value="student" autocomplete="username"></label>' +
       '  <label class="wl-row"><span>密码</span><input id="wlPass" class="inp" type="password" value="0000" autocomplete="current-password"></label>' +
@@ -45699,9 +45950,19 @@ try { renderHome(); } catch (e) { }
       '.wl-logo{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;',
       'background:linear-gradient(135deg,#5b6cff,#22c1a4);font-weight:900}',
       '.wl-sub{display:block;font-weight:500;font-size:12px;color:var(--sub,#6b7280)}',
-      '.wl-role{display:flex;gap:8px}', '.wl-rbtn{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line,#e5e7eb);',
-      'background:transparent;font-weight:700;cursor:pointer}',
-      '.wl-rbtn.on{background:linear-gradient(135deg,#5b6cff,#7c5cff);color:#fff;border-color:transparent}',
+      /* 角色切换：From Uiverse.io by ayman-ashine - https://uiverse.io/ayman-ashine/curvy-starfish-3 */
+      /* MIT License, Copyright (c) ayman-ashine (Ayman Ashine) */
+  '.wl-role{display:flex;gap:10px;align-items:center;margin:18px 0 6px}',
+  '.wl-rbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:45px;min-width:45px;max-width:45px;height:45px;padding:0;border-radius:999px;border:0;cursor:pointer;overflow:hidden;transition:width .34s cubic-bezier(.34,1.08,.36,1),min-width .34s cubic-bezier(.34,1.08,.36,1),max-width .34s cubic-bezier(.34,1.08,.36,1),box-shadow .25s}',
+  '.wl-rbtn[data-role="student"]{background:linear-gradient(135deg,#dbeafe,#bfdbfe)}',
+  '.wl-rbtn[data-role="teacher"]{background:linear-gradient(135deg,#bfdbfe,#93c5fd)}',
+  '.wl-rbi{font-size:19px;line-height:1}',
+  '.wl-rbt{position:absolute;left:52px;font-size:13px;font-weight:700;color:#1e3a8a;white-space:nowrap;opacity:0;transform:translateX(-4px);transition:opacity .18s .05s,transform .22s .05s}',
+  '.wl-rbtn:hover{width:196px;min-width:196px;max-width:196px;justify-content:flex-start;padding-left:14px;box-shadow:0 8px 22px rgba(0,0,0,.2)}',
+  '.wl-rbtn:hover .wl-rbt{opacity:1;transform:translateX(0)}',
+  '.wl-rbtn.on{box-shadow:0 4px 12px rgba(0,0,0,.16),0 0 0 2px #4f46e5 inset}',
+  '.wl-rbtn:focus-visible{outline:2px solid #5b6cff;outline-offset:3px}',
+      '.wl-rbtn:active{transform:translate(1px,1px)}',
       '.wl-row{display:flex;align-items:center;gap:10px;font-size:14px}', '.wl-row>span{width:44px;color:var(--sub,#6b7280)}',
       '.wl-row .inp{flex:1}', '.wl-err{color:#e5484d;font-size:13px;min-height:18px}',
       '.wl-go{padding:12px;border:0;border-radius:12px;color:#fff;font-weight:800;cursor:pointer;',
@@ -46487,7 +46748,7 @@ try { renderHome(); } catch (e) { }
       rows += '<div class="ad-msg ' + (m.role === 'user' ? 'me' : 'ai') + '">' +
         '<span class="ad-role">' + esc(role) + '</span><span class="ad-txt">' + esc(txt) + chip + '</span>' +
         '<span class="ad-act"><span class="wl-del-wrap">' +
-        '<button type="button" class="wl-del" data-del="' + i + '" title="删除这条消息" aria-label="删除这条消息">' +
+        '<button type="button" class="wl-del" data-del="' + i + '" data-wltip="删除这条消息" title="删除这条消息" aria-label="删除这条消息">' +
         '<svg viewBox="0 0 448 512" class="wl-del-ico"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"></path></svg>' +
         '</button></span></span></div>';
     }
@@ -46495,7 +46756,10 @@ try { renderHome(); } catch (e) { }
       '<div class="ad-row"><span class="ad-k">已保存条数</span><b>' + hist.length + '</b>' +
       '<span class="ad-k">存储位置</span><code>' + K_AI + '</code>' +
       '<button type="button" class="ad-btn" id="adAiDetail">查看全文（详情）</button>' +
-      '<button type="button" class="ad-btn danger" id="adClearAi">清空对话记录</button></div>' +
+'<span class="wl-del-wrap wl-del-wrap-wide">' +
+          '<button type="button" class="wl-del wl-del-long" id="adClearAi" data-label="清除对话记录" title="清除对话记录" aria-label="清除对话记录" style="--w:200px">' +
+          '<svg viewBox="0 0 448 512" class="wl-del-ico"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"></path></svg>' +
+        '</button></span></div>' +
       (rows ? '<div class="ad-list">' + rows + '</div>' : '<p class="ad-empty">还没有对话记录。去右下角「AI 对话」聊几句就会出现在这里。</p>');
     var c = $('adClearAi');
     if (c) c.onclick = function () {
@@ -46541,6 +46805,58 @@ try { renderHome(); } catch (e) { }
   var WDEV = '', WDAY = '';
   function fmtBytes(n) { n = +n || 0; return n < 1024 ? n + ' B' : (n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB'); }
   function ymd(t) { var d = new Date(t || Date.now()); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  var TIPL = null;
+  function tipOnce() {
+    if (TIPL) return TIPL;
+    TIPL = document.createElement('div');
+    TIPL.id = 'adTip'; TIPL.setAttribute('role', 'tooltip');
+    document.body.appendChild(TIPL);
+    return TIPL;
+  }
+  function tipShow(el) {
+    var t = tipOnce();
+    var txt = el.getAttribute('data-wltip') || '';
+    if (!txt) return;
+    t.textContent = txt;
+    t.classList.add('on');
+    var r = el.getBoundingClientRect();
+    var w = t.offsetWidth, h = t.offsetHeight;
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+    var top = r.top - h - 10;
+    if (top < 8) top = r.bottom + 10;
+    t.style.left = Math.round(left) + 'px';
+    t.style.top = Math.round(top) + 'px';
+  }
+  function tipHide() { if (TIPL) TIPL.classList.remove('on'); }
+  document.addEventListener('mouseover', function (e) {
+    var el = e.target && e.target.closest && e.target.closest('[data-wltip]');
+    if (el) tipShow(el);
+  }, true);
+  document.addEventListener('mouseout', function (e) {
+    var el = e.target && e.target.closest && e.target.closest('[data-wltip]');
+    if (el) tipHide();
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    var el = e.target && e.target.closest && e.target.closest('[data-wltip]');
+    if (el) tipShow(el);
+  }, true);
+  document.addEventListener('focusout', tipHide, true);
+  document.addEventListener('click', tipHide, true);
+  window.addEventListener('scroll', tipHide, true);
+  function bindTips(root) {
+    var list = (root || document).querySelectorAll('[data-wltip]');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.__wltip) continue;
+      if (el.classList.contains('wl-del-long')) continue;
+      el.__wltip = 1;
+      el.addEventListener('mouseenter', function () { tipShow(this); });
+      el.addEventListener('focus', function () { tipShow(this); });
+      el.addEventListener('mouseleave', tipHide);
+      el.addEventListener('blur', tipHide);
+      el.addEventListener('click', tipHide);
+    }
+  }
   function devBytes(d) {
     if (!d) return 0;
     if (d.bytes) return d.bytes;
@@ -46555,7 +46871,10 @@ try { renderHome(); } catch (e) { }
       '<span class="ad-k">待上传</span><b>' + qn + ' 条</b>' +
       '<button type="button" class="ad-btn" id="adWlUp">立即上传</button>' +
       '<button type="button" class="ad-btn ghost" id="adWlRe">刷新</button>' +
-      '<button type="button" class="ad-btn danger" id="adWlNuke">清空全部</button></div>' +
+'<span class="wl-del-wrap wl-del-wrap-wide">' +
+          '<button type="button" class="wl-del wl-del-long" id="adWlNuke" data-label="清空全部日志" title="清空全部日志" aria-label="清空全部日志" style="--w:186px">' +
+          '<svg viewBox="0 0 448 512" class="wl-del-ico"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"></path></svg>' +
+        '</button></span></div>' +
       '<div id="adWlBox"><p class="ad-empty">正在读取…</p></div>' +
       '<p class="ad-note">日志默认关闭；仅本机主动开启后才采集与上传。开启后会批量上传摘要与选定设备信息；请求来源 IP 始终对服务端可见，是否留存由后端决定。KV 有 30–60 秒最终一致延迟，刚上传完可能要等一会儿才出现。</p>';
     function load() {
@@ -46623,7 +46942,10 @@ try { renderHome(); } catch (e) { }
       '<span class="ad-k">设备</span><code>' + esc(WDEV) + '</code>' +
       '<input type="date" class="ad-inp" id="adWlDay" value="' + esc(WDAY || '') + '" style="max-width:170px">' +
       '<button type="button" class="ad-btn" id="adWlGo">查看这天</button>' +
-      '<button type="button" class="ad-btn danger" id="adWlDel">删除这台设备</button></div>' +
+'<span class="wl-del-wrap wl-del-wrap-wide">' +
+          '<button type="button" class="wl-del wl-del-long" id="adWlDel" data-label="删除这台设备" title="删除这台设备" aria-label="删除这台设备" style="--w:186px">' +
+          '<svg viewBox="0 0 448 512" class="wl-del-ico"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"></path></svg>' +
+        '</button></span></div>' +
       '<div id="adWlDayBox"><p class="ad-empty">正在读取…</p></div>';
     function loadDay() {
       var box = $('adWlDayBox'); if (!box) return;
@@ -46672,7 +46994,10 @@ try { renderHome(); } catch (e) { }
     b.innerHTML =
       '<div class="ad-row"><span class="ad-k">记录的功能数</span><b>' + keys.length + '</b>' +
       '<span class="ad-k">累计时长</span><b>' + fmtDur(total) + '</b>' +
-      '<button type="button" class="ad-btn danger" id="adClearUse">清空统计</button></div>' +
+'<span class="wl-del-wrap wl-del-wrap-wide">' +
+          '<button type="button" class="wl-del wl-del-long" id="adClearUse" data-label="清空使用统计" title="清空使用统计" aria-label="清空使用统计" style="--w:186px">' +
+          '<svg viewBox="0 0 448 512" class="wl-del-ico"><path d="M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z"></path></svg>' +
+        '</button></span></div>' +
       (rows
         ? '<table class="ad-tbl"><thead><tr><th>功能</th><th>内部 id</th><th class="n">进入次数</th><th class="n">累计时长</th><th class="n">最近一次</th></tr></thead><tbody>' + rows + '</tbody></table>'
         : '<p class="ad-empty">还没有统计数据。切几个页面再回来看看。</p>') +
@@ -46824,7 +47149,7 @@ try { renderHome(); } catch (e) { }
     return s;
   }
   /* ---------- 公告：新建/编辑/删除，存云端 ?key=notice ---------- */
-  var NITEMS = null, NEDIT = -1;
+  var NITEMS = null, NEDIT = -1, lastPushT = 0, PUSH_ERR = '';
   function noticeCache() {
     var o = readJSON(K_NOTICE, { items: [] });
     return (o && Array.isArray(o.items)) ? o : { items: [] };
@@ -46847,13 +47172,21 @@ try { renderHome(); } catch (e) { }
     return noticeRequest({ cache: 'no-store' }, 10000).then(function (j) {
       if (!j || !Array.isArray(j.items) || j.items.some(function (n) { return !n || typeof n !== 'object' || typeof n.id !== 'string'; })) return null;
       var o = { v: 1, t: j.t || 0, items: j.items };
+      // Cloud KV can serve an old value after a successful write. Do not overwrite local edits/cache.
+      if (lastPushT && (!Number.isFinite(Number(o.t)) || Number(o.t) < lastPushT)) return null;
       saveNoticeCache(o); return o;
     });
   }
   function pushNotice(o) {
+    var sentT = now(); PUSH_ERR = '';
     return noticeRequest({ method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ v: 1, t: now(), items: (o && o.items) || [] }) }, 15000)
-      .then(function (j) { return !!(j && j.ok === true); });
+      body: JSON.stringify({ v: 1, t: sentT, items: (o && o.items) || [] }) }, 15000)
+      .then(function (j) {
+        var ok = !!(j && j.ok === true);
+        if (ok) lastPushT = Math.max(lastPushT, sentT);
+        else PUSH_ERR = '网络错误或服务端未确认保存';
+        return ok;
+      });
   }
   function noticeId() { return 'n' + now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
@@ -46900,7 +47233,7 @@ try { renderHome(); } catch (e) { }
           '<td>' + (n.closable === false ? '不可' : '可') + '</td>' +
           '<td>' + (n.on === false ? '已停用' : '启用中') + '</td>' +
           '<td><button type="button" class="ad-mini" data-nx="' + i + '">改</button> ' +
-          '<button type="button" class="ad-mini" data-nd="' + i + '">删</button></td></tr>';
+          '<button type="button" class="ad-mini wl-redbtn sm" data-nd="' + i + '">删</button></td></tr>';
       }
       h += '</tbody></table>';
     }
@@ -46955,8 +47288,11 @@ try { renderHome(); } catch (e) { }
       if (!window.confirm('删除这条公告？')) return;
       NITEMS.splice(idx, 1);
       saveNoticeCache({ v: 1, t: now(), items: NITEMS });
-      toast('已删除，记得「全部保存到云端」');
       renderNotice(b);
+      toast('正在删除并同步到云端…');
+      pushNotice({ items: NITEMS }).then(function (ok) {
+        toast(ok ? '已删除，已同步到云端（约 1 分钟生效）' : ('已删除（本机生效），云端同步失败：' + (PUSH_ERR || '网络错误') + '——稍后点「全部保存到云端」'));
+      });
     };
   }
 
@@ -47473,6 +47809,27 @@ try { renderHome(); } catch (e) { }
   else boot();
 })();
 
+/* ===== ng-morphicons.js ===== */
+/* morphicons 2.0.2 — https://github.com/guillermolg00/morphicons
+MIT License
+Copyright (c) 2026 Guillermo
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE. */
+(()=>{var mn=Object.defineProperty;var se=(t,s,n)=>s in t?mn(t,s,{enumerable:!0,configurable:!0,writable:!0,value:n}):t[s]=n;var kt=(t,s,n)=>()=>{if(n)throw n[0];try{return t&&(s=t(t=0)),s}catch(o){throw n=[o],o}};var re=(t,s)=>{for(var n in s)mn(t,n,{get:s[n],enumerable:!0})};var ht=(t,s,n)=>se(t,typeof s!="symbol"?s+"":s,n);function gn(t){let s=[],n=t.length,o=0,e=0,c=0,r=0,i=0,a=null,l="",h=0,f=0,m="",u=!1,g=I=>{throw new Error(`morphicons: ${I} at d[${o}]`)},p=I=>I>=48&&I<=57,M=()=>{for(;o<n;){let I=t.charCodeAt(o);if(I===32||I===9||I===10||I===13||I===12||I===44)o++;else break}},y=()=>{M();let I=o;o<n&&(t[o]==="+"||t[o]==="-")&&o++;let S=!1;for(;o<n&&p(t.charCodeAt(o));)o++,S=!0;if(o<n&&t[o]===".")for(o++;o<n&&p(t.charCodeAt(o));)o++,S=!0;if(S||g("expected number"),o<n&&(t[o]==="e"||t[o]==="E")){let P=o;o++,o<n&&(t[o]==="+"||t[o]==="-")&&o++;let N=!1;for(;o<n&&p(t.charCodeAt(o));)o++,N=!0;N||(o=P)}return Number(t.slice(I,o))},w=()=>{M();let I=t[o];return I==="0"||I==="1"?(o++,I==="1"?1:0):g("expected arc flag (0|1)")},d=()=>(u||g("path must start with M/m"),a||(a={x0:e,y0:c,segs:[],closed:!1},s.push(a)),a),b=!1,k=()=>y()+(b?e:0),A=()=>y()+(b?c:0);for(;M(),!(o>=n);){let I=t[o];switch(ce.includes(I)?(l=I,o++):l===""?g("path must start with M/m"):l==="M"?l="L":l==="m"?l="l":(l==="Z"||l==="z")&&g("stray data after Z"),b=l>="a",b?l.toUpperCase():l){case"M":{u=!0;let S=k(),P=A();e=S,c=P,r=S,i=P,a={x0:S,y0:P,segs:[],closed:!1},s.push(a),m="";break}case"L":{let S=k(),P=A();d().segs.push(["L",S,P]),e=S,c=P,m="";break}case"H":{let S=k();d().segs.push(["L",S,c]),e=S,m="";break}case"V":{let S=A();d().segs.push(["L",e,S]),c=S,m="";break}case"C":case"S":{let S,P;l==="C"||l==="c"?(S=k(),P=A()):(S=m==="C"?2*e-h:e,P=m==="C"?2*c-f:c);let N=k(),E=A(),_=k(),L=A();d().segs.push(["C",S,P,N,E,_,L]),h=N,f=E,e=_,c=L,m="C";break}case"Q":case"T":{let S,P;l==="Q"||l==="q"?(S=k(),P=A()):(S=m==="Q"?2*e-h:e,P=m==="Q"?2*c-f:c);let N=k(),E=A();d().segs.push(["Q",S,P,N,E]),h=S,f=P,e=N,c=E,m="Q";break}case"A":{let S=y(),P=y(),N=y(),E=w(),_=w(),L=k(),$=A();d().segs.push(["A",S,P,N,E,_,L,$]),e=L,c=$,m="";break}case"Z":a&&(a.closed=!0,a=null),e=r,c=i,m="";break;default:g(`unsupported command "${l}"`)}}return s.filter(I=>I.segs.length>0)}function St(t){return String(Math.round(t*100)/100)}function zt(t,s){let n="";for(let o=0;o<t.length;o++){let e=t[o],c=e.length/2;n+=`M${St(e[0])} ${St(e[1])}`;for(let r=1;r<c;r++)n+=`L${St(e[2*r])} ${St(e[2*r+1])}`;s!=null&&s[o]&&(n+="Z")}return n}function H(t){return String(Math.round(t*1e4)/1e4)}function yn(t){let s="";for(let{pts:n,closed:o}of t){s+=`M${H(n[0])} ${H(n[1])}`;for(let e=2;e<n.length;e+=6)s+=`C${H(n[e])} ${H(n[e+1])} ${H(n[e+2])} ${H(n[e+3])} ${H(n[e+4])} ${H(n[e+5])}`;o&&(s+="Z")}return s}function mt(t,s){let n=[t,s],o=t,e=s,c=(h,f,m,u,g,p)=>{n.push(h,f,m,u,g,p),o=g,e=p},r=(h,f)=>{Math.abs(h-o)<1e-12&&Math.abs(f-e)<1e-12||c(o+(h-o)/3,e+(f-e)/3,o+2*(h-o)/3,e+2*(f-e)/3,h,f)};return[c,r,(h,f,m,u)=>{c(o+2/3*(h-o),e+2/3*(f-e),m+2/3*(h-m),u+2/3*(f-u),m,u)},(h,f,m,u,g,p,M)=>{let y=o,w=e;if(Math.abs(p-y)<1e-12&&Math.abs(M-w)<1e-12)return;let d=Math.abs(h),b=Math.abs(f);if(d<1e-12||b<1e-12){r(p,M);return}let k=m*Math.PI/180,A=Math.cos(k),I=Math.sin(k),S=(y-p)/2,P=(w-M)/2,N=A*S+I*P,E=-I*S+A*P,_=N*N/(d*d)+E*E/(b*b);if(_>1){let O=Math.sqrt(_);d*=O,b*=O}let L=d*d,$=b*b,ct=N*N,it=E*E,U=(L*$-L*it-$*ct)/(L*it+$*ct);U<0&&(U=0);let at=(u===g?-1:1)*Math.sqrt(U),Z=at*d*E/b,D=-at*b*N/d,lt=A*Z-I*D+(y+p)/2,wt=I*Z+A*D+(w+M)/2,K=Math.atan2((E-D)/b,(N-Z)/d),x=Math.atan2((-E-D)/b,(-N-Z)/d)-K;g===0&&x>0?x-=dn:g===1&&x<0&&(x+=dn);let T=Math.max(1,Math.ceil(Math.abs(x)/(Math.PI/2)-1e-9)),v=x/T,F=4/3*Math.tan(v/4),q=O=>lt+d*Math.cos(O)*A-b*Math.sin(O)*I,W=O=>wt+d*Math.cos(O)*I+b*Math.sin(O)*A,ft=O=>-d*Math.sin(O)*A-b*Math.cos(O)*I,fn=O=>-d*Math.sin(O)*I+b*Math.cos(O)*A,_t=K,un=y,hn=w;for(let O=1;O<=T;O++){let ut=K+v*O,$t=O===T?p:q(ut),qt=O===T?M:W(ut);c(un+F*ft(_t),hn+F*fn(_t),$t-F*ft(ut),qt-F*fn(ut),$t,qt),_t=ut,un=$t,hn=qt}},h=>(h&&r(n[0],n[1]),n.length<8?null:{pts:Float64Array.from(n),closed:h})]}function pn(t){let[s,n,o,e,c]=mt(t.x0,t.y0);for(let r of t.segs)switch(r[0]){case"L":n(r[1],r[2]);break;case"C":s(r[1],r[2],r[3],r[4],r[5],r[6]);break;case"Q":o(r[1],r[2],r[3],r[4]);break;case"A":e(r[1],r[2],r[3],r[4],r[5],r[6],r[7])}return c(t.closed)}function R(t,s,n=0){let o=t[s];if(o===void 0)return n;let e=typeof o=="number"?o:Number(o);return Number.isFinite(e)?e:n}function Mn(t){let s=String(t!=null?t:"").trim();if(!s)return[];let n=s.split(/[\s,]+/).map(Number);if(n.some(o=>!Number.isFinite(o)))throw new Error(`morphicons: invalid points: "${s}"`);return n}function Wt(t,s){if(t.length<4)return null;let[,n,,,o]=mt(t[0],t[1]);for(let e=2;e+1<t.length;e+=2)n(t[e],t[e+1]);return o(s)}function bn(t,s,n,o){if(n<1e-12||o<1e-12)return null;let e=At*n,c=At*o,r=t+n,i=t-n,a=s+o,l=s-o,[h,,,,f]=mt(r,s);return h(r,s+c,t+e,a,t,a),h(t-e,a,i,s+c,i,s),h(i,s-c,t-e,l,t,l),h(t+e,l,r,s-c,r,s),f(!0)}function ie(t){let s=R(t,"x"),n=R(t,"y"),o=R(t,"width"),e=R(t,"height");if(o<1e-12||e<1e-12)return null;let c=R(t,"rx",NaN),r=R(t,"ry",NaN);if(Number.isNaN(c)&&(c=Number.isNaN(r)?0:r),Number.isNaN(r)&&(r=c),c=Math.min(Math.max(c,0),o/2),r=Math.min(Math.max(r,0),e/2),c<1e-12||r<1e-12)return Wt([s,n,s+o,n,s+o,n+e,s,n+e],!0);let i=s+c,a=s+o-c,l=s+o,h=n+r,f=n+e-r,m=n+e,u=At*c,g=At*r,[p,M,,,y]=mt(i,n);return M(a,n),p(a+u,n,l,h-g,l,h),M(l,f),p(l,f+g,a+u,m,a,m),M(i,m),p(i-u,m,s,f+g,s,f),M(s,h),p(s,h-g,i-u,n,i,n),y(!0)}function z(t){var o;let s=[],n=e=>{e&&s.push(e)};if(typeof t=="string"){for(let e of gn(t))n(pn(e));return s}for(let[e,c]of t)switch(e){case"path":for(let r of gn(String((o=c.d)!=null?o:"")))n(pn(r));break;case"line":{let[,r,,,i]=mt(R(c,"x1"),R(c,"y1"));r(R(c,"x2"),R(c,"y2")),n(i(!1));break}case"circle":{let r=R(c,"r");n(bn(R(c,"cx"),R(c,"cy"),r,r));break}case"ellipse":n(bn(R(c,"cx"),R(c,"cy"),R(c,"rx"),R(c,"ry")));break;case"rect":n(ie(c));break;case"polyline":n(Wt(Mn(c.points),!1));break;case"polygon":n(Wt(Mn(c.points),!0));break;default:throw new Error(`morphicons: unsupported tag <${e}>`)}return s}var ce,At,dn,Pt=kt(()=>{ce="MmLlHhVvCcSsQqTtAaZz";At=4/3*Math.tan(Math.PI/8),dn=2*Math.PI});function j(t){let s=t.length/2,n=0,o=0;for(let e=0;e<s;e++)n+=t[2*e],o+=t[2*e+1];return[n/s,o/s]}function xn(t){let s=t.length/2,n=0;for(let o=1;o<s;o++)n+=Math.hypot(t[2*o]-t[2*o-2],t[2*o+1]-t[2*o-1]);return n}function dt(t){let s=t.length/2,n=new Float64Array(2*s);for(let o=0;o<s;o++)n[2*o]=t[2*(s-1-o)],n[2*o+1]=t[2*(s-1-o)+1];return n}function tt(t,s){let n=t.length/2,o=new Float64Array(2*n);for(let e=0;e<n;e++){let c=(e+s)%n;o[2*e]=t[2*c],o[2*e+1]=t[2*c+1]}return o}function gt(t,s,n,o){let e=t.length/2,c=0,r=0,i=0,a=0,l=0,h=0;for(let M=0;M<e;M++){let y=t[2*M]-n[0],w=t[2*M+1]-n[1],d=s[2*M]-o[0],b=s[2*M+1]-o[1];c+=y*d,a+=w*b,r+=y*b,i+=w*d,l+=y*y+w*w,h+=d*d+b*b}let f=Math.atan2(r-i,c+a),m=Math.cos(f)*(c+a)+Math.sin(f)*(r-i),u=l>1e-12?m/l:1;u>1e-6||(u=1e-6);let g=Math.max(0,u*u*l-2*u*m+h),p=h>1e-12?Math.sqrt(g/h):0;return{theta:f,sigma:u,res:p}}function he(t,s,n=!1,o=!1,e=!0,c=le){let r=j(t),i=j(s),a=n&&!o,l=a?t:s,h=n||o?l.length/2:1,f=Number.POSITIVE_INFINITY,m=l,u={theta:0,sigma:1,res:0};for(let g=0;g<(e?2:1);g++){let p=g?dt(l):l;for(let M=0;M<h;M++){let y=M?tt(p,M):p,w=a?gt(y,s,r,i):gt(t,y,r,i),d=w.res+c*Math.abs(w.theta)/Math.PI;d<f&&(f=d,m=y,u=w)}}return a?{ca:r,cb:i,a:m,b:s,...u}:{ca:r,cb:i,a:t,b:m,...u}}function V(t,s){let n=s.map(j),o=s.map(xn);return t.map(e=>{let c=j(e),r=xn(e);return n.map((i,a)=>Math.hypot(c[0]-i[0],c[1]-i[1])+ae*Math.abs(r-o[a]))})}function me(t){let s=t.length;if(s>ue){let r=[];for(let l=0;l<s;l++)for(let h=0;h<s;h++)r.push([t[l][h],l,h]);r.sort((l,h)=>l[0]-h[0]);let i=new Array(s).fill(-1),a=new Array(s).fill(!1);for(let[,l,h]of r)i[l]<0&&!a[h]&&(i[l]=h,a[h]=!0);return i}let n=Array.from({length:s},(r,i)=>i),o=n.slice(),e=Number.POSITIVE_INFINITY,c=(r,i,a)=>{if(!(a>=e)){if(i===s){e=a,o=r.slice();return}for(let l=i;l<s;l++)[r[i],r[l]]=[r[l],r[i]],c(r,i+1,a+t[i][r[i]]),[r[i],r[l]]=[r[l],r[i]]}};return c(n,0,0),o}function wn(t){let s=t.length,n=t[0].length;if(n**s>1e5){let a=t.map(h=>{let f=0;for(let m=1;m<h.length;m++)h[m]<h[f]&&(f=m);return f}),l=new Array(n).fill(0);for(let h of a)l[h]++;for(let h=0;h<n;h++){if(l[h]>0)continue;let f=-1,m=Number.POSITIVE_INFINITY;for(let u=0;u<s;u++){if(l[a[u]]<2)continue;let g=t[u][h]-t[u][a[u]];g<m&&(m=g,f=u)}l[a[f]]--,a[f]=h,l[h]++}return a}let o=null,e=Number.POSITIVE_INFINITY,c=new Array(s),r=new Array(n).fill(0),i=(a,l,h)=>{if(!(l>=e||n-h>s-a)){if(a===s){e=l,o=c.slice();return}for(let f=0;f<n;f++)c[a]=f,r[f]++,i(a+1,l+t[a][f],h+(r[f]===1?1:0)),r[f]--}};if(i(0,0,0),!o)throw new Error("morphicons: no valid surjection (B < S)");return o}function Ht(t,s){let n=t.length*s,o=new Float64Array(2*n),e=new Float64Array(2*n);t.forEach((f,m)=>{o.set(f.a,2*s*m),e.set(f.bO,2*s*m)});let c=j(o),r=gt(o,e,c,j(e));if(r.res>=fe)return;let i=Math.cos(-r.theta),a=Math.sin(-r.theta),l=Math.cos(r.theta),h=Math.sin(r.theta);for(let f of t){let m=0,u=0;for(let k=0;k<s;k++){let A=f.bO[2*k]-f.cb[0],I=f.bO[2*k+1]-f.cb[1];f.bT[2*k]=(A*i-I*a)/r.sigma,f.bT[2*k+1]=(A*a+I*i)/r.sigma;let S=r.sigma*(l*f.aC[2*k]-h*f.aC[2*k+1])-A,P=r.sigma*(h*f.aC[2*k]+l*f.aC[2*k+1])-I;m+=S*S+P*P,u+=A*A+I*I}f.theta=r.theta,f.lnSigma=Math.log(r.sigma),f.res=u>1e-12?Math.sqrt(m/u):0;let g=Math.exp(f.lnSigma),p=Math.cos(f.theta)*g,M=Math.sin(f.theta)*g,y=f.ca[0]-c[0],w=f.ca[1]-c[1],d=y*p-w*M-y,b=y*M+w*p-w;f.block={off:[y,w],drift:[f.cb[0]-f.ca[0]-d,f.cb[1]-f.ca[1]-b]}}}function Vt(t,s){let n=t.length,o=s.length,e=[];if(n===o){let c=me(V(t,s));for(let r=0;r<n;r++)e.push([r,c[r]])}else if(n<o){let c=wn(V(s,t));for(let r=0;r<o;r++)e.push([c[r],r])}else{let c=wn(V(t,s));for(let r=0;r<n;r++)e.push([r,c[r]])}return e}function Bt(t,s,n,o,e,c){let r=t.length/2,i=he(t,s,n,o,e,c),a=i.a,l=new Float64Array(2*r),h=new Float64Array(2*r),f=new Float64Array(2*r),m=Math.cos(-i.theta),u=Math.sin(-i.theta);for(let g=0;g<r;g++){l[2*g]=a[2*g]-i.ca[0],l[2*g+1]=a[2*g+1]-i.ca[1];let p=i.b[2*g]-i.cb[0],M=i.b[2*g+1]-i.cb[1];h[2*g]=(p*m-M*u)/i.sigma,h[2*g+1]=(p*u+M*m)/i.sigma,f[2*g]=i.b[2*g],f[2*g+1]=i.b[2*g+1]}return{a,aC:l,bT:h,bO:f,ca:i.ca,cb:i.cb,theta:i.theta,lnSigma:Math.log(i.sigma),res:i.res,closed:n&&o,block:null}}function Nt(t,s){let n=t.length,o=s.length;if(n===0||o===0)throw new Error("morphicons: icon has no subpaths");let e=t.map(i=>i.pts),c=s.map(i=>i.pts),r=Vt(e,c).map(([i,a])=>Bt(e[i],c[a],t[i].closed,s[a].closed,!0));return r.length>1&&Ht(r,e[0].length/2),{items:r,n:e[0].length/2}}function Yt(t,s,n){let o=6*s,e=1-n,c=3*e*e,r=6*e*n,i=3*n*n,a=c*(t[o+2]-t[o])+r*(t[o+4]-t[o+2])+i*(t[o+6]-t[o+4]),l=c*(t[o+3]-t[o+1])+r*(t[o+5]-t[o+3])+i*(t[o+7]-t[o+5]);return Math.hypot(a,l)}function Qt(t,s,n=1){let o=n/2,e=0;for(let c=0;c<4;c++)e+=ge[c]*(Yt(t,s,o+o*kn[c])+Yt(t,s,o-o*kn[c]));return e*o}function de(t,s,n,o,e){let c=6*s,r=1-n,i=r*r*r,a=3*r*r*n,l=3*r*n*n,h=n*n*n;o[e]=i*t[c]+a*t[c+2]+l*t[c+4]+h*t[c+6],o[e+1]=i*t[c+1]+a*t[c+3]+l*t[c+5]+h*t[c+7]}function In(t,s,n){let o=6*s,e=n?o+6:o,c=n?-1:1;for(let r of n?[4,2,0]:[2,4,6]){let i=c*(t[o+r]-t[e]),a=c*(t[o+r+1]-t[e+1]);if(i*i+a*a>1e-18)return[i,a]}return null}function pe(t,s=Sn){let n=t.pts,o=(n.length/2-1)/3,e=[];for(let i=0;i<o;i++)Qt(n,i)>1e-9&&e.push(i);if(e.length===0)return[];let c=new Set,r=(i,a)=>{let l=In(n,i,!0),h=In(n,a,!1);!l||!h||Math.abs(Math.atan2(l[0]*h[1]-l[1]*h[0],l[0]*h[0]+l[1]*h[1]))>s&&c.add(a)};for(let i=0;i+1<e.length;i++)r(e[i],e[i+1]);return t.closed&&e.length>1&&r(e[e.length-1],e[0]),[...c].sort((i,a)=>i-a)}function Me(t,s,n,o){if(n<=0)return 0;if(n>=o)return 1;let e=0,c=1,r=n/o;for(let i=0;i<12;i++){let a=Qt(t,s,r)-n;if(Math.abs(a)<1e-10*o+1e-14)break;a>0?c=r:e=r;let l=Yt(t,s,r),h=l>1e-12?r-a/l:(e+c)/2;h>e&&h<c||(h=(e+c)/2),r=h}return r}function pt(t,s=64,n=Sn){let o=t.pts,e=(o.length/2-1)/3,c=new Float64Array(2*s),r=()=>{for(let d=0;d<s;d++)c[2*d]=o[0],c[2*d+1]=o[1];return c};if(e<1)return r();let i=new Array(e),a=0;for(let d=0;d<e;d++)i[d]=Qt(o,d),a+=i[d];if(a<1e-12)return r();let l=pe(t,n),h=t.closed?l.length>0?l:[0]:[...new Set([0,...l,e])].sort((d,b)=>d-b),f=[];if(t.closed)for(let d=0;d<h.length;d++){let b=h[d],k=d+1<h.length?h[d+1]:h[0]+e;f.push([b,k])}else for(let d=0;d+1<h.length;d++)f.push([h[d],h[d+1]]);let m=f.map(([d,b])=>{let k=0;for(let A=d;A<b;A++)k+=i[A%e];return k}),u=t.closed?s:s-1;if(f.length>u)throw new Error(`morphicons: N=${s} too small (${f.length} runs)`);let g=m.reduce((d,b)=>d+b,0)||1,p=m.map(d=>u*d/g),M=p.map(d=>Math.max(1,Math.floor(d))),y=u-M.reduce((d,b)=>d+b,0);if(y>0){let d=p.map((b,k)=>[Math.round((b-Math.floor(b))*1e9),k]).sort((b,k)=>k[0]-b[0]||b[1]-k[1]);for(let b=0;b<y;b++)M[d[b%M.length][1]]++}for(;y<0;){let d=0;for(let b=1;b<M.length;b++)M[b]>M[d]&&(d=b);if(M[d]<=1)break;M[d]--,y++}let w=0;for(let d=0;d<f.length;d++){let[b,k]=f[d],A=M[d],I=m[d],S=6*(b%e);c[2*w]=o[S],c[2*w+1]=o[S+1],w++;let P=b,N=0;for(let E=1;E<A;E++){let _=I*E/A;for(;P<k-1&&N+i[P%e]<_;)N+=i[P%e],P++;let L=P%e,$=i[L];de(o,L,$>1e-12?Me(o,L,_-N,$):0,c,2*w),w++}}if(!t.closed){let d=6*e;c[2*w]=o[d],c[2*w+1]=o[d+1]}return c}function An(t,s=64){return z(t).map(n=>({pts:pt(n,s),closed:n.closed}))}var ae,le,fe,ue,Sn,kn,ge,Xt=kt(()=>{Pt();ae=.35,le=.05,fe=.005,ue=8;Sn=Math.PI/8,kn=[.18343464249564978,.525532409916329,.7966664774136267,.9602898564975363],ge=[.362683783378362,.31370664587788727,.22238103445337448,.10122853629037626]});function C(t){if(typeof t=="string")return"stroke";for(let[,s]of t)if(Tt(s.fill))return"fill";return"stroke"}function Zt(t){return typeof t=="string"||C(t)==="stroke"?t:t.filter(([,s])=>!Ut(s))}function Et(t){return typeof t!="string"&&t.length===1&&"data-region"in t[0][1]}function B(t,s,n){let o=n.length/2,e=!1;for(let c=0,r=o-1;c<o;r=c++){let i=n[2*c+1],a=n[2*r+1];i>s!=a>s&&t<(n[2*r]-n[2*c])*(s-i)/(a-i)+n[2*c]&&(e=!e)}return e}function Mt(t,s,n,o,e,c){let r=e-n,i=c-o,a=r*r+i*i,l=a>0?((t-n)*r+(s-o)*i)/a:0;l=l<0?0:l>1?1:l;let h=t-n-l*r,f=s-o-l*i;return Math.sqrt(h*h+f*f)}function Y(t){let s=t.length/2,n=0;for(let o=0,e=s-1;o<s;e=o++)n+=t[2*e]*t[2*o+1]-t[2*o]*t[2*e+1];return n/2}var Pn,Tt,Ut,Kt=kt(()=>{Pn="data-region",Tt=t=>t!==void 0&&String(t).trim().toLowerCase()!=="none";Ut=t=>Number.parseFloat(String(t.opacity))<.5||Number.parseFloat(String(t["fill-opacity"]))<.5});var Yn={};re(Yn,{buildRegionPlan:()=>sn,isRegion:()=>Et,paintOf:()=>C,regionContours:()=>Gn,regionOf:()=>et,regionPlan:()=>Wn,regionPlanFrom:()=>zn,resampleRegion:()=>en,toRegion:()=>Dn});function xe(t,s){let n=s.length/2,o=0;for(let e=0;e<t.length;e+=6)for(let c=0;;c++){if(c===n)return!0;let r=(o+c)%n,i=(r+1)%n;if(Mt(t[e],t[e+1],s[2*r],s[2*r+1],s[2*i],s[2*i+1])<=ye){o=r;break}}return!1}function en(t,s){let n=z(t),o=c=>n.map(r=>{let i;for(let l of be)try{i=pt({pts:r.pts,closed:!0},c,l);break}catch{}let a=i;return{pts:a,closed:!0,hole:Y(a)<0}}),e=o(s!=null?s:64);return s||!n.some((c,r)=>xe(c.pts,e[r].pts))?e:o(128)}function Ie(t,s){let n=t.length,o=new Float64Array(n);for(let e=0;e<n;e++)o[e]=(t[e]+s[e])/2;for(let e=0;e<n;e+=2){let c=o[e],r=o[e+1],i=o[(e+2)%n]-c,a=o[(e+3)%n]-r;for(let l=e+4;l<n-(e?0:2);l+=2){let h=o[l],f=o[l+1],m=o[(l+2)%n]-h,u=o[(l+3)%n]-f;if(!((i*(f-r)-a*(h-c))*(i*(f+u-r)-a*(h+m-c))>=0)&&(m*(r-f)-u*(c-h))*(m*(r+a-f)-u*(c+i-h))<0)return!0}}return!1}function Se(t,s){let n=t.length/2,o=n>64?2:1,e=(f,m)=>o>1?f.filter((u,g)=>(g>>1)%2===m):f,c=e(t,0),r=j(c),i=[e(s,0),e(s,1)],a=i.map(j),l=[];for(let f=0;f<n;f++){let m=f%o,u=gt(c,tt(i[m],(f-m)/o),r,a[m]);l.push([f,u.res+Nn*Math.abs(u.theta)/Math.PI])}l.sort((f,m)=>f[1]-m[1]);let h;for(let[f,m]of l.slice(0,ke)){if(m>l[0][1]+we)break;let u=Bt(t,tt(s,f),!1,!1,!1,Nn);if(u.closed=!0,h!=null||(h=u),!Ie(e(u.aC,0),e(u.bT,0)))return u}return h}function Ae(t,s){let n=t.length/2,o=-1,e=1/0;return s.forEach((c,r)=>{if(c.hole)return;let i=0;for(let l of[0,Math.floor(n/3),Math.floor(2*n/3)])B(t[2*l],t[2*l+1],c.pts)&&i++;if(i<2)return;let a=Math.abs(Y(c.pts));a<e&&(e=a,o=r)}),o}function Tn(t,s,n,o){let e=t.length,c=n.length,r=new Array(e).fill(-1),i=new Array(c).fill(0);if((c+1)**e>1e5){let f=[];for(let m=0;m<e;m++)for(let u=0;u<c;u++)t[m][u]<1/0&&f.push([t[m][u],m,u]);f.sort((m,u)=>m[0]-u[0]);for(let[,m,u]of f)r[m]<0&&!i[u]&&(r[m]=u,i[u]=1);for(let m=0;m<e;m++)if(!(r[m]>=0))for(let u=0;u<c;u++)!n[u]&&(r[m]<0||t[m][u]<t[m][r[m]])&&(r[m]=u);return r}let a=r.slice(),l=1/0,h=(f,m,u)=>{if(!(m>=l||o&&c-u>e-f)){if(f===e){l=m,a=r.slice();return}for(let g=0;g<c;g++)n[g]&&i[g]||!(t[f][g]<1/0)||(r[f]=g,i[g]++,h(f+1,m+t[f][g],u+(i[g]===1?1:0)),i[g]--);r[f]=-1,h(f+1,m+s[f],u)}};return h(0,0,0),a}function Rt(t,s,n,o,e,c){let r=Math.cos(e)*c,i=Math.sin(e)*c,a=t-n[0],l=s-n[1];return[o[0]+a*r-l*i,o[1]+a*i+l*r]}function on(t,s){let n=new Float64Array(2*s);for(let o=0;o<2*s;o+=2)n[o]=t[0],n[o+1]=t[1];return n}function bt(t,s,n,o,e){let c=t.length/2,r=Math.exp(n.lnSigma),i=new Float64Array(2*c),a=new Float64Array(2*c),l=0;for(let m=0;m<2*c;m+=2)i[m]=t[m]-n.ca[0],i[m+1]=t[m+1]-n.ca[1],[a[m],a[m+1]]=Rt(s[m],s[m+1],n.cb,[0,0],-n.theta,1/r),l+=(s[m]-n.cb[0])**2+(s[m+1]-n.cb[1])**2;let h=0,f=1/0;for(let m=0;m<c&&f>0;m++){let u=0;for(let g=0;g<c&&u<f;g++){let p=(g+m)%c;u+=(i[2*g]-a[2*p])**2+(i[2*g+1]-a[2*p+1])**2}u<f&&(f=u,h=m)}return{a:t,aC:i,bT:tt(a,h),bO:tt(s,h),ca:n.ca,cb:n.cb,theta:n.theta,lnSigma:n.lnSigma,res:l>1e-12?Math.sqrt(r*r*f/l):0,closed:!0,hole:o,half:e,block:n.block}}function vt(t,s,n){let o=Math.exp(s.lnSigma),[e,c]=j(t),{aC:r,bT:i}=s,a=n?s.bO:s.a,l=0,h=0,f=0;for(let u=0;u<r.length;u+=2){let g=1/((a[u]-e)**2+(a[u+1]-c)**2+1e-9);l+=g,h+=g*(i[u]-r[u]),f+=g*(i[u+1]-r[u+1])}l=(n?-.5:.5)/l,n&&([e,c]=Rt(e,c,s.cb,s.ca,-s.theta,1/o)),e+=l*h,c+=l*f;let m=on(n?[e,c]:Rt(e,c,s.ca,s.cb,s.theta,o),t.length/2);return n?bt(m,t,s,!0,1):bt(t,m,s,!0,0)}function Jt(t,s,n){let o=0;for(let e of[.25,.5,.75]){if(!(vn(t,e)%1))continue;let[c,r,...i]=[t,s,...n.filter(a=>a!==t)].map(a=>a.aC.map((l,h)=>l+vn(a,e)*(a.bT[h]-l)));for(let a=0;a<c.length;a+=2)(!B(c[a],c[a+1],r)||i.some(l=>B(c[a],c[a+1],l)))&&o++}return o}function On(t,s,n){let o=j(t),e={ca:o,cb:o,theta:0,lnSigma:0,block:null},c=on(o,t.length/2);return[t,...s].map((r,i)=>n?bt(c,r,e,i>0):bt(r,c,e,i>0))}function Fn(t){let s=[t[0],t[1],t[0],t[1]];for(let n=2;n<t.length;n+=2)s[0]=Math.min(s[0],t[n]),s[1]=Math.min(s[1],t[n+1]),s[2]=Math.max(s[2],t[n]),s[3]=Math.max(s[3],t[n+1]);return s}function Te(t,s,n){let o=Math.exp(n.lnSigma),e=V(t,s),c=s.map(r=>{let i=new Float64Array(r.length);for(let a=0;a<r.length;a+=2)[i[a],i[a+1]]=Rt(r[a],r[a+1],n.cb,n.ca,-n.theta,1/o);return Fn(i)});return t.forEach((r,i)=>{let a=Fn(r);c.forEach((l,h)=>{let f=Math.min(a[2],l[2])-Math.max(a[0],l[0]),m=Math.min(a[3],l[3])-Math.max(a[1],l[1]),u=f>0&&m>0?f*m:0,g=(a[2]-a[0])*(a[3]-a[1])+(l[2]-l[0])*(l[3]-l[1])-u;u>=Ne*g||(e[i][h]=1/0)})}),e}function Rn(t){let s=[];t.forEach((o,e)=>{o.hole||s.push(e)});let n=s.map(()=>[]);return t.forEach(o=>{if(!o.hole)return;let e=s.indexOf(Ae(o.pts,t));if(e<0){let[c,r]=j(o.pts),i=1/0;s.forEach((a,l)=>{let[h,f]=j(t[a].pts),m=Math.hypot(h-c,f-r);m<i&&(i=m,e=l)})}n[e].push(o.pts)}),{outers:s.map(o=>t[o].pts),holes:n}}function Ee(t){let s=t.length,n=new Float64Array(2*s);for(let o=0;o<s;o+=2){let e=(o+2)%s;n[2*o]=t[o],n[2*o+1]=t[o+1],n[2*o+2]=(t[o]+t[e])/2,n[2*o+3]=(t[o+1]+t[e+1])/2}return n}function sn(t,s){let n=Math.max(t[0].pts.length,s[0].pts.length)/2,o=u=>u[0].pts.length/2<n?u.map(g=>({...g,pts:Ee(g.pts)})):u,e=Rn(o(t)),c=Rn(o(s));if(e.outers.length===0||c.outers.length===0)throw new Error("morphicons: region has no outer contour");let r,i=e.outers.length,a=c.outers.length,[l,h]=i<a?[c,e]:[e,c];i===a||h.holes.every(u=>u.length===0)?r=Vt(e.outers,c.outers):r=Tn(V(l.outers,h.outers),l.outers.map(u=>En+Pe(u)),h.holes.map(u=>u.length>0),!0).map((u,g)=>i<a?[u,g]:[g,u]);let f=[],m=!1;for(let[u,g]of r){if(u<0||g<0){m=!0,f.push(...u<0?On(c.outers[g],c.holes[g],!0):On(e.outers[u],e.holes[u],!1));continue}let p=Se(e.outers[u],c.outers[g]);p.hole=!1,f.push(p);let M=e.holes[u],y=c.holes[g],w=Tn(Te(M,y,p),M.map(()=>En),y.map(()=>!0),!1),d=M.map((b,k)=>w[k]<0?vt(b,p,!1):bt(b,y[w[k]],p,!0));y.forEach((b,k)=>{w.includes(k)||d.push(vt(b,p,!0))});for(let b=0;b<d.length;b++){let k=d[b];if(k.half!==void 0){m=!0;continue}let A=Jt(k,p,d);A&&(d.splice(b,1,vt(k.a,p,!1),vt(k.bO,p,!0)),Jt(d[b],p,d)+Jt(d[b+1],p,d)>=A&&d.splice(b,2,k))}f.push(...d)}return f.length>1&&!m&&Ht(f,n),{items:f,n}}function jn(t,s){let n=[],o=[];for(let{pts:e,closed:c}of z(t)){let r=[e[0],e[1]];for(let i=0;i+7<e.length;i+=6){let a=e[i],l=e[i+1],h=e[i+2],f=e[i+3],m=e[i+4],u=e[i+5],g=e[i+6],p=e[i+7],M=Math.max(Math.hypot(a-2*h+m,l-2*f+u),Math.hypot(h-2*m+g,f-2*u+p)),y=Math.min(128,Math.max(1,Math.ceil(Math.sqrt(6*M/(8*s)))));for(let w=1;w<=y;w++){let d=w/y,b=1-d;r.push(b*b*b*a+3*b*b*d*h+3*b*d*d*m+d*d*d*g,b*b*b*l+3*b*b*d*f+3*b*d*d*u+d*d*d*p)}}n.push(Float64Array.from(r)),o.push(c)}return{lines:n,closed:o}}function Oe(t,s,n){var c;if(typeof t=="string")return[{...jn(t,n),half:s/2,fill:0}];let o=C(t)==="fill",e=[];for(let r of t){let i=r[1];if(Ut(i))continue;let a=o?Ft(i.stroke):i.stroke===void 0||Ft(i.stroke),l=o&&(Ft(i.fill)||i.fill===void 0&&!a);!a&&!l||e.push({...jn([r],n),half:a?ve(i["stroke-width"],s)/2:0,fill:l?String((c=i["fill-rule"])!=null?c:"").trim()==="evenodd"?2:1:0})}return e}function Cn(t,s,n,o,e,c,r){let i=Math.max(0,Math.floor((Math.min(s,o)-c-t.x0)/t.h)),a=Math.min(t.nx-1,Math.ceil((Math.max(s,o)+c-t.x0)/t.h)),l=Math.max(0,Math.floor((Math.min(n,e)-c-t.y0)/t.h)),h=Math.min(t.ny-1,Math.ceil((Math.max(n,e)+c-t.y0)/t.h));for(let f=l;f<=h;f++){let m=t.y0+f*t.h;for(let u=i;u<=a;u++)r(f*t.nx+u,t.x0+u*t.h,m)}}function tn(t,s,n){let o=t.length/2;o===1&&n(t[0],t[1],t[0],t[1]);for(let e=0;e+1<o;e++)n(t[2*e],t[2*e+1],t[2*e+2],t[2*e+3]);s&&o>2&&n(t[2*o-2],t[2*o-1],t[0],t[1])}function Fe(t,s){let n=new Float32Array(s.nx*s.ny).fill(Ln),o=2*s.h,e=null;for(let c of t){if(c.half>0){let r=c.half+o;c.lines.forEach((i,a)=>{tn(i,c.closed[a],(l,h,f,m)=>Cn(s,l,h,f,m,r,(u,g,p)=>{let M=Mt(g,p,l,h,f,m)-c.half;M<n[u]&&(n[u]=M)}))})}if(c.fill){e!=null||(e=new Float32Array(s.nx*s.ny));let r=e;r.fill(Ln);for(let l of c.lines)tn(l,!0,(h,f,m,u)=>Cn(s,h,f,m,u,o,(g,p,M)=>{let y=Mt(p,M,h,f,m,u);y<r[g]&&(r[g]=y)}));let i=[],a=[];for(let l=0;l<s.ny;l++){let h=s.y0+l*s.h,f=[];for(let g of c.lines)tn(g,!0,(p,M,y,w)=>{M<=h!=w<=h&&f.push([p+(h-M)*(y-p)/(w-M),w>M?1:-1])});f.sort((g,p)=>g[0]-p[0]),i.length=0,a.length=0;for(let[g,p]of f)i.push(g),a.push(p);let m=0,u=0;for(let g=0;g<s.nx;g++){let p=s.x0+g*s.h;for(;m<i.length&&i[m]<p;)u+=a[m++];let M=c.fill===1?u!==0:(u&1)===1,y=l*s.nx+g,w=M?-r[y]:r[y];w<n[y]&&(n[y]=w)}}}}return n}function Re(t,s){let{nx:n,ny:o,h:e,x0:c,y0:r}=s,i=new Map,a=u=>{if(i.has(u))return u;let g=u>>1,p=g%n,M=(g-p)/n,y=u&1?g+n:g+1,w=t[g],d=Math.min(Math.max(w/(w-t[y]),1e-5),.99999);return i.set(u,u&1?[c+p*e,r+(M+d)*e]:[c+(p+d)*e,r+M*e]),u},l=new Map,h=(u,g)=>{let p=a(u),M=a(g),y=l.get(p);y?y.push(M):l.set(p,[M]);let w=l.get(M);w?w.push(p):l.set(M,[p])};for(let u=0;u+1<o;u++)for(let g=0;g+1<n;g++){let p=u*n+g,M=p+1,y=p+n+1,w=p+n,d=t[p]<0,b=t[M]<0,k=t[y]<0,A=t[w]<0,I=2*p,S=2*M+1,P=2*w,N=2*p+1,E=[];d!==b&&E.push(I),b!==k&&E.push(S),A!==k&&E.push(P),d!==A&&E.push(N),E.length===2?h(E[0],E[1]):E.length===4&&((t[p]+t[M]+t[y]+t[w])/4<0===d?(h(I,S),h(P,N)):(h(N,I),h(S,P)))}let f=[],m=new Set;for(let u of l.keys()){if(m.has(u))continue;let g=[],p=-1,M=u;for(;!m.has(M);){m.add(M);let y=i.get(M);g.push(y[0],y[1]);let w=l.get(M),d=w[0]!==p?w[0]:w[1];p=M,M=d}g.length>=6&&f.push(Float64Array.from(g))}return f}function Lt(t,s,n,o,e){let c=t.length/2,r=t[2*(s%c)],i=t[2*(s%c)+1],a=t[2*(n%c)],l=t[2*(n%c)+1],h=-1,f=o;for(let m=s+1;m<n;m++){let u=Mt(t[2*(m%c)],t[2*(m%c)+1],r,i,a,l);u>f&&(f=u,h=m)}h<0||(e[h%c]=1,Lt(t,s,h,o,e),Lt(t,h,n,o,e))}function Le(t,s){let n=t.length/2;if(n<4)return t;let o=0,e=-1;for(let i=1;i<n;i++){let a=Math.hypot(t[2*i]-t[0],t[2*i+1]-t[1]);a>e&&(e=a,o=i)}let c=new Uint8Array(n);c[0]=1,c[o]=1,Lt(t,0,o,s,c),Lt(t,o,n,s,c);let r=[];for(let i=0;i<n;i++)c[i]&&r.push(t[2*i],t[2*i+1]);return Float64Array.from(r)}function je(t,s){let n=t.length/2;if(n<4)return t;let o=a=>{let l=a%n,h=(a+1)%n;return Math.hypot(t[2*h]-t[2*l],t[2*h+1]-t[2*l+1])},e=[];for(let a=0;a<n;a++)o(a)>=2.5*s&&e.push(a);if(e.length<2)return t;let c=new Uint8Array(n),r=new Map;for(let a=0;a<e.length;a++){let l=e[a],h=e[(a+1)%e.length],f=(h-l-1+n)%n;if(f<1||f>3)continue;let m=0;for(let N=1;N<=f;N++)m+=o(l+N);if(m>3*s)continue;let u=l%n,g=(l+1)%n,p=h%n,M=(h+1)%n,y=t[2*g]-t[2*u],w=t[2*g+1]-t[2*u+1],d=t[2*M]-t[2*p],b=t[2*M+1]-t[2*p+1],k=y*b-w*d;if(Math.abs(Math.atan2(k,y*d+w*b))<Math.PI/12)continue;let A=((t[2*p]-t[2*u])*b-(t[2*p+1]-t[2*u+1])*d)/k,I=[t[2*u]+A*y,t[2*u+1]+A*w],S=(t[2*g]+t[2*p])/2,P=(t[2*g+1]+t[2*p+1])/2;if(!(Math.hypot(I[0]-S,I[1]-P)>2*s)){r.set(g,I);for(let N=2;N<=f+1;N++)c[(l+N)%n]=1}}if(r.size===0)return t;let i=[];for(let a=0;a<n;a++){if(c[a])continue;let l=r.get(a);l?i.push(l[0],l[1]):i.push(t[2*a],t[2*a+1])}return Float64Array.from(i)}function Gn(t,s){var f,m;let n=(f=s==null?void 0:s.cell)!=null?f:.125,o=Oe(t,(m=s==null?void 0:s.strokeWidth)!=null?m:2,.004),e=Number.POSITIVE_INFINITY,c=Number.POSITIVE_INFINITY,r=Number.NEGATIVE_INFINITY,i=Number.NEGATIVE_INFINITY,a=0;for(let u of o){a=Math.max(a,u.half);for(let g of u.lines)for(let p=0;p<g.length;p+=2)e=Math.min(e,g[p]),r=Math.max(r,g[p]),c=Math.min(c,g[p+1]),i=Math.max(i,g[p+1])}if(!(r>=e))return[];a+=3*n;let l={x0:e-a,y0:c-a,h:n,nx:Math.ceil((r-e+2*a)/n)+1,ny:Math.ceil((i-c+2*a)/n)+1},h=Re(Fe(o,l),l).filter(u=>Math.abs(Y(u))>.01);return h.map(u=>{let g=0;for(let M of h)M!==u&&B(u[0],u[1],M)&&g++;let p=g%2===1;return je(Le(Y(u)>0==!p?u:dt(u),n*.08),n)})}function Dn(t,s){if(Et(t))return t;let n="";for(let o of Gn(t,s)){n+=`M${Ot(o[0])} ${Ot(o[1])}`;for(let e=2;e<o.length;e+=2)n+=`L${Ot(o[e])} ${Ot(o[e+1])}`;n+="Z"}if(!n)throw new Error("morphicons: icon has no visible surface");return[["path",{d:n,fill:"currentColor",stroke:"none","fill-rule":"nonzero",[Pn]:"1"}]]}function et(t,s){if(Et(t))return t;let n=C(t)==="fill"&&!t.some(([,r])=>Ft(r.stroke)&&r["stroke-width"]===void 0)?0:s,o=typeof t=="string"?void 0:_n.get(t),e=o==null?void 0:o.get(n);if(e)return e;let c=`${n}|${typeof t=="string"?t:JSON.stringify(t)}`;return e=nt.get(c),e?nt.delete(c):e=Dn(t,{strokeWidth:s}),nt.set(c,e),nt.size>64&&nt.delete(nt.keys().next().value),typeof t!="string"&&(o||(o=new Map,_n.set(t,o)),o.set(n,e)),e}function nn(t){let s=$n.get(t);return s||(s=en(t),$n.set(t,s)),s}function Wn(t,s,n){let o=et(t,n),e=et(s,n),c=qn.get(o);c||(c=new WeakMap,qn.set(o,c));let r=c.get(e);return r||(r=sn(nn(o),nn(e)),c.set(e,r)),r}function zn(t,s,n){return sn(typeof t=="string"?en(et(t,n)):t,nn(et(s,n)))}var be,ye,Nn,we,ke,En,vn,Pe,Ne,Ln,Ft,ve,Ot,_n,nt,$n,qn,Hn=kt(()=>{Pt();Xt();Kt();be=[Math.PI/4,Math.PI/3,Math.PI/2,Math.PI],ye=.3;Nn=.3,we=.1,ke=16;En=1e6;vn=(t,s)=>{var n;return Math.min(1,Math.max(0,2*s-((n=t.half)!=null?n:s)))};Pe=t=>V([t],[on(j(t),t.length/2)])[0][0];Ne=.25;Ln=1e9,Ft=t=>t!==void 0&&String(t).trim().toLowerCase()!=="none",ve=(t,s)=>{let n=typeof t=="number"?t:Number.parseFloat(String(t!=null?t:""));return Number.isFinite(n)?n:s};Ot=t=>String(Math.round(t*1e3)/1e3);_n=new WeakMap,nt=new Map,$n=new WeakMap,qn=new WeakMap;globalThis[Symbol.for("morphicons.region")]={regionOf:et,regionPlan:Wn,regionPlanFrom:zn}});function Gt(t){return t.items.map(()=>new Float64Array(2*t.n))}function It(t,s,n){for(let o=0;o<t.items.length;o++){let e=t.items[o],c=n[o],r=t.n,i=Math.exp(e.lnSigma*s),a=e.theta*s,l=Math.cos(a)*i,h=Math.sin(a)*i,f,m;if(e.block){let[g,p]=e.block.off,[M,y]=e.block.drift;f=e.ca[0]+M*s+(g*l-p*h-g),m=e.ca[1]+y*s+(g*h+p*l-p)}else f=e.ca[0]+(e.cb[0]-e.ca[0])*s,m=e.ca[1]+(e.cb[1]-e.ca[1])*s;let u=e.half===void 0?s:Math.min(1,Math.max(0,2*s-e.half));for(let g=0;g<r;g++){let p=e.aC[2*g]+(e.bT[2*g]-e.aC[2*g])*u,M=e.aC[2*g+1]+(e.bT[2*g+1]-e.aC[2*g+1])*u;c[2*g]=f+p*l-M*h,c[2*g+1]=m+p*h+M*l}}}var Dt=class{constructor(){ht(this,"x",1);ht(this,"v",0);ht(this,"k",250);ht(this,"c",24)}config(t,s){this.k=t,this.c=s}start(){this.x=0,this.v>14&&(this.v=14),this.v<-14&&(this.v=-14)}step(t){let s=Math.max(1,Math.min(16,Math.ceil(t/.004166666666666667))),n=t/s;for(let o=0;o<s;o++){let e=this.k*(1-this.x)-this.c*this.v;this.v+=e*n,this.x+=this.v*n}return Math.abs(1-this.x)<.001&&Math.abs(this.v)<.02}},J={smooth:{k:170,c:26},snappy:{k:420,c:30},bouncy:{k:300,c:14}};Pt();Xt();Kt();var yt=new Set,X=0,st=-1;function Kn(t){let s=st<0?0:Math.min(Math.max((t-st)/1e3,0),.1);st=t;for(let n of[...yt])n(s);yt.size>0?X=requestAnimationFrame(Kn):(X=0,st=-1)}function Ce(t){yt.add(t),X===0&&(st=-1,X=requestAnimationFrame(Kn))}function _e(t){yt.delete(t),yt.size===0&&X!==0&&(cancelAnimationFrame(X),X=0,st=-1)}var Vn=new WeakMap,Bn=new WeakMap,Qn=new WeakMap;function Jn(t){return typeof t=="string"||C(t)==="stroke"?z(t):Zt(t).flatMap(s=>{let n=z([s]),o=String(s[1]["fill-rule"]).trim()==="evenodd",e=0;for(let c of n)e+=Y(c.pts);for(let c of n){let r=e<0;if(o){let i=!0;for(let a of n)a!==c&&B(c.pts[0],c.pts[1],a.pts)&&(i=!i);r=Y(c.pts)>0!==i}r&&(c.pts=dt(c.pts))}return n})}function Q(t){if(typeof t=="string")return An(t);let s=Vn.get(t);return s||(s=Jn(t).map(n=>({pts:pt(n,64),closed:n.closed})),Vn.set(t,s)),s}function an(t){if(typeof t=="string")return t;let s=Bn.get(t);return s||(s=yn(Jn(t)),Bn.set(t,s)),s}function $e(t,s){if(typeof t=="string"||typeof s=="string")return Nt(Q(t),Q(s));let n=Qn.get(t);n||(n=new WeakMap,Qn.set(t,n));let o=n.get(s);return o||(o=Nt(Q(t),Q(s)),n.set(s,o)),o}var G=null,rt=null,rn=0,Ct=!1,ot,jt=0,ln=()=>Promise.resolve().then(()=>(Hn(),Yn));function te(t){ln=t,jt++,rt=null,G=null,Ct=!1,ot=void 0}var qe=t=>new Promise((s,n)=>{let o=document.createElement("script");o.type="module",o.onload=o.onerror=()=>{o.remove();let e=globalThis[Symbol.for("morphicons.region")];e?s(e):n(new Error(t))},o.src=`${t}#${Date.now()}`,document.head.append(o)}),Ge=()=>{var n,o;let t=(n=/import\(\s*["'`]([^"'`]+)/.exec(String(ln)))==null?void 0:n[1],s=(o=/\w+:\/\/[^\s)]+?(?=:\d+:\d+)/.exec(String(new Error().stack)))==null?void 0:o[0];try{return t&&new URL(t,s).href}catch{}};function xt(){if(G)return Promise.resolve(G);if(!rt){rn=Date.now();let t=ot,s=jt;rt=ln().catch(n=>t?qe(t):Promise.reject(n)).then(n=>(s===jt&&(G=n),n),n=>{var o,e;throw s!==jt||(rt=null,Ct=!0,ot!=null||(ot=(e=(o=/dynamically imported module:?\s*(\S+)/i.exec(String(n==null?void 0:n.message)))==null?void 0:o[1])!=null?e:Ge())),n})}return rt}var De=()=>new Promise((t,s)=>{var o;if(typeof navigator!="undefined"&&(o=navigator.connection)!=null&&o.saveData)return;let n=()=>{Ct?s():xt().then(t,s)};typeof requestIdleCallback=="function"?requestIdleCallback(n,{timeout:2e3}):setTimeout(n,200)}),Xn=100,ne=t=>t==="stroke"?{fill:"none",stroke:"inherit"}:{fill:"currentColor",stroke:t==="fill"?"none":"inherit","fill-rule":"nonzero"},Un=new WeakMap,Zn=new WeakSet;function cn(t){if(typeof t=="string"||C(t)==="stroke")return"stroke";let s=Un.get(t);if(s)return s;let n=0,o=-1;s="fill";for(let e of Zt(t)){let c=Tt(e[1].stroke),r=Tt(e[1].fill)||e[1].fill===void 0&&!c;c&&(s="both");let i=0;for(let a of z([e]))i+=Math.abs(Y(a.pts));r?n+=i:c&&(o=Math.max(o,0)+i)}return o>1.5*n&&(s="stroke"),Un.set(t,s),s}function ee(t){if(!(t===void 0||C(t)==="stroke"))return ne(cn(t))}function We(t,s){let o=({pts:e,closed:c},r)=>{e.length>128&&(e=e.filter((h,f)=>f%4<2));let i=j(e),a=e.map((h,f)=>h-i[f&1]),l=new Float64Array(128);return{aC:r?l:a,bT:r?a:l,ca:i,cb:i,theta:0,lnSigma:0,closed:c,half:r,block:null}};return{n:64,items:[...t.map(e=>o(e,0)),...s.map(e=>o(e,1))]}}function ze(t){var n,o;if(typeof t=="string")return J[t];let s=J.snappy;return{k:(n=t==null?void 0:t.stiffness)!=null?n:s.k,c:(o=t==null?void 0:t.damping)!=null?o:s.c}}function oe(t,s,n){var wt,K;let o=new Dt,e=(wt=n==null?void 0:n.reducedMotion)!=null?wt:"never",c=(K=n==null?void 0:n.strokeWidth)!=null?K:2,r=s,i=!0,a=null,l=null,h=null,f=1,m=!1,u=!1,g=!1,p=!1,M=null,y="stroke",w=!Zn.has(t),d=0,b="stroke",k=null,A=x=>{if(!(x===y&&w)){for(let[T,v]of Object.entries(ne(x)))t.setAttribute(T,v);y=x,w=!0,Zn.add(t)}},I=x=>{let T=G&&C(x)==="fill"?G.regionOf(x,c):x;t.setAttribute("d",an(T)),A(cn(T))},S=x=>{let T=r;x.then(()=>{!u&&i&&r===T&&M===null&&I(T)},()=>{})};I(s),C(s)==="fill"&&!G&&S(De());let P=x=>{var T,v;return d?x<.5?[0,d]:[d,(v=a==null?void 0:a.items.length)!=null?v:0]:[0,(T=a==null?void 0:a.items.length)!=null?T:0]},N=x=>{let T=a,v=l,F=h;if(!T||!v||!F)return;f=x,It(T,x,v),p=!0;let[q,W]=P(x);d&&A(x<.5?b:cn(r)),t.setAttribute("d",zt(v.slice(q,W),F.slice(q,W)))},E=()=>{m&&(m=!1,_e(_))},_=x=>{let T=o.step(x);N(o.x),T&&(E(),L())},L=()=>{i=!0,a=null,l=null,h=null,f=1,o.x=1,o.v=0,g=!1,d=0,I(r),C(r)==="fill"&&!G&&(rt||!Ct)&&S(xt())},$=()=>{let x=a,T=l;if(i||!x||!T)return Q(r);let[v,F]=P(f);return T.slice(v,F).map((q,W)=>({pts:Float64Array.from(q),closed:x.items[v+W].closed,hole:x.items[v+W].hole}))},ct=x=>!i&&g||C(x)==="fill"||C(r)==="fill",it=(x,T)=>{if(!i&&a&&l&&!p&&(f=0,It(a,0,l)),T||!i&&d){let v=$();k=i?r:null,b=y,a=We(v,Q(x)),d=v.length,g=!1}else if(ct(x)){let v=G;a=i||!l?v.regionPlan(r,x,c):v.regionPlanFrom(g?$():zt(l,h!=null?h:void 0),x,c),g=!0,d=0,A("fill")}else a=i?$e(r,x):Nt($(),Q(x)),g=!1;l=Gt(a),p=!1,h=a.items.map(v=>v.closed),r=x,i=!1},U=(x,T,v)=>{if(G||!i&&d||!ct(x))return!1;let F={};M=F;let q=()=>{u||M!==F||(M=null,v())},W=xt();if(Date.now()-rn>Xn)return q(),!0;let ft=setTimeout(q,Xn-(Date.now()-rn));return W.then(()=>{clearTimeout(ft),!(u||M!==F)&&(M=null,T())},()=>{clearTimeout(ft),q()}),!0},at=x=>{E(),M=null,r=x,L()},Z=()=>{var x;return e==="always"?!0:e!=="user"||typeof matchMedia=="undefined"?!1:(x=matchMedia==null?void 0:matchMedia("(prefers-reduced-motion: reduce)").matches)!=null?x:!1},D=(x,T,v=!1)=>{if(u||!v&&U(x,()=>D(x,T),()=>D(x,T,!0)))return;M=null;let F=!i&&a!==null&&x===r;F&&d&&G&&k!==null&&(r=k,i=!0,F=!1),E(),o.v=0,F||it(x,v),N(T)},lt=(x,T,v)=>{if(u)return;if(x===r&&(i||m)){M=null;return}if(Z()){at(x);return}if(!v&&U(x,()=>lt(x,T,!1),()=>lt(x,T,!0)))return;M=null;let{k:F,c:q}=ze(T);o.config(F,q),it(x,v),o.start(),m||(m=!0,Ce(_))};return{morphTo:(x,T)=>lt(x,T,!1),set(x){u||at(x)},seek:D,get progress(){return i?1:f},set progress(x){u||D(r,x)},get reducedMotion(){return e},set reducedMotion(x){e=x},get strokeWidth(){return c},set strokeWidth(x){c=x},destroy(){E(),u=!0,M=null,a=null,l=null,h=null}}}window.MORPH={createMorph:oe,canonicalD:an,restAttrs:ee,preloadRegion:xt,setRegionLoader:te,SPRING_PRESETS:J};})();
+
 /* ===== ng-uikit.js ===== */
 /* ===================================================================
    ng-uikit.js —— 把 uiverse.io 上挑中的控件接进 WordLab
@@ -47489,10 +47846,229 @@ try { renderHome(); } catch (e) { }
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
   /* ---------- W1：顶栏 🔕 换成圆形喇叭开关 ---------- */
-  var SPEAKER = '<svg viewBox="0 0 75 75" xmlns="http://www.w3.org/2000/svg"><path d="M39.389,13.769 L22.235,28.606 L6,28.606 L6,47.699 L21.989,47.699 L39.389,62.75 L39.389,13.769z" style="stroke:#fff;stroke-width:5;stroke-linejoin:round;fill:#fff"></path><path d="M48,27.6a19.5,19.5 0 0 1 0,21.4M55.1,20.5a30,30 0 0 1 0,35.6M61.6,14a38.8,38.8 0 0 1 0,48.6" style="fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round"></path></svg>';
+  /* ── 真·图标形变（morphicons 2.0.2，MIT，https://www.morphicons.com/）──────────
+   引擎见 ng-morphicons.js，全局 window.MORPH.createMorph(pathEl, icon, opt)。
+   两端必须是同拓扑的闭合单子路径，否则计划会退化成硬切换。 */
+var MX_NS = 'http://www.w3.org/2000/svg';
+var MX_PLANE = [['path', { d: 'M2.5 12.2 21 3 12.4 21 10.6 13.4z' }]];
+var MX_STOP = [['path', { d: 'M6 6h12v12H6z' }]];
+
+function mxPath(svg) {
+  var p = document.createElementNS(MX_NS, 'path');
+  p.setAttribute('fill', 'currentColor');
+  p.setAttribute('stroke', 'none');
+  svg.appendChild(p);
+  return p;
+}
+function mxCreate(pathEl, icon) {
+  var M = window.MORPH;
+  if (!M || !M.createMorph) return null;
+  try { return M.createMorph(pathEl, icon, { reducedMotion: 'user', strokeWidth: 2 }); }
+  catch (e) { return null; }
+}
+function mxTo(m, icon) {
+  if (!m) return;
+  try { m.morphTo(icon, { stiffness: 260, damping: 26 }); } catch (e) {}
+}
+
+var SPEAKER = '<svg viewBox="0 0 75 75" xmlns="http://www.w3.org/2000/svg"><path d="M39.389,13.769 L22.235,28.606 L6,28.606 L6,47.699 L21.989,47.699 L39.389,62.75 L39.389,13.769z" style="stroke:#fff;stroke-width:5;stroke-linejoin:round;fill:#fff"></path><path d="M48,27.6a19.5,19.5 0 0 1 0,21.4M55.1,20.5a30,30 0 0 1 0,35.6M61.6,14a38.8,38.8 0 0 1 0,48.6" style="fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round"></path></svg>';
   var MUTED = '<svg viewBox="0 0 75 75" xmlns="http://www.w3.org/2000/svg" stroke="#fff" stroke-width="5"><path d="m39,14-17,15H6V48H22l17,15z" fill="#fff" stroke-linejoin="round"></path><path d="m49,26 20,24m0-24-20,24" fill="#fff" stroke-linecap="round"></path></svg>';
 
-  function replaceSfx() {
+  /* ---------- 字变形过渡（Morph Swap，仿 morphicons 的逐字形变）---------- */
+  var MORPHING = 0;
+  function morphChars(str) { return Array.from(String(str == null ? '' : str)); }
+  function morphLayer(cls, list) {
+    var box = document.createElement('span'); box.className = cls;
+    for (var i = 0; i < list.length; i++) {
+      var c = document.createElement('span');
+      c.className = 'wl-mc'; c.style.setProperty('--i', String(i));
+      c.textContent = list[i] === ' ' ? '\u00a0' : list[i];
+      box.appendChild(c);
+    }
+    return box;
+  }
+  var GLYPH_SEQ = 0;
+  function gmFilter(id) {
+    return '<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">' +
+      '<filter id="' + id + '" x="-30%" y="-30%" width="160%" height="160%">' +
+      '<feTurbulence type="fractalNoise" baseFrequency="0.03 0.045" numOctaves="2" seed="5" result="t"/>' +
+      '<feDisplacementMap in="SourceGraphic" in2="t" scale="0" xChannelSelector="R" yChannelSelector="G"/>' +
+      '</filter></svg>';
+  }
+  /* 字形形变：两层同一处文字，用 SVG 位移滤镜「先扭、再还原」交叉溶解（morphicons 那种形状变形，不是逐字滚动） */
+  function morphSwap(el, txt, opt) {
+    if (!el) return;
+    opt = opt || {};
+    var next = String(txt == null ? '' : txt);
+    var prev = el.getAttribute('data-morph-txt');
+    if (prev == null) prev = el.textContent || '';
+    var max = opt.max || 60;
+    if (prev === next && !opt.force) return;
+    el.setAttribute('data-morph-txt', next);
+    el.setAttribute('aria-label', next);
+    if (el.__gmBusy && el.__gmEnd) el.__gmEnd();
+    if ((window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) || document.body.classList.contains('no-motion') || !prev || next.length > max || prev.length > max) {
+      el.classList.remove('wl-gm');
+      el.textContent = next; return;
+    }
+    var cs = getComputedStyle(el);
+    var align = cs.textAlign === 'center' ? 'center' : (cs.textAlign === 'right' ? 'flex-end' : 'flex-start');
+    var id = 'gmf' + (++GLYPH_SEQ);
+    el.classList.add('wl-gm');
+    var defs = document.createElement('span');
+    defs.className = 'gm-defs'; defs.innerHTML = gmFilter(id);
+    var A = document.createElement('span'), B = document.createElement('span');
+    A.className = 'gm-l gm-a'; B.className = 'gm-l gm-b';
+    A.textContent = prev; B.textContent = next;
+    A.setAttribute('aria-hidden', 'true'); B.setAttribute('aria-hidden', 'true');
+    el.setAttribute('aria-label', next);
+    A.style.justifyContent = align; B.style.justifyContent = align;
+    var flt = 'url(#' + id + ')';
+    A.style.filter = flt; B.style.filter = flt;
+    el.textContent = '';
+    el.appendChild(defs); el.appendChild(A); el.appendChild(B);
+    var disp = defs.querySelector('feDisplacementMap');
+    var turb = defs.querySelector('feTurbulence');
+    var dur = opt.dur || 470, t0 = 0, raf = 0, done = false;
+    var seq = el.__gmSeq = (el.__gmSeq || 0) + 1;
+    el.__gmBusy = true;
+    function ease(x) { return x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+    function frame(ts) {
+      if (!t0) t0 = ts;
+      var p = Math.min(1, (ts - t0) / dur);
+      if (!el.isConnected || el.__gmSeq !== seq) { finish(); return; }
+      var e = ease(p);
+      var amp = Math.sin(p * Math.PI);                     /* 0→1→0：中途最扭 */
+      disp.setAttribute('scale', String((amp * 20).toFixed(2)));
+      turb.setAttribute('baseFrequency',
+        (0.026 + 0.018 * p).toFixed(4) + ' ' + (0.040 + 0.018 * (1 - p)).toFixed(4));
+      var ao = p < .58 ? 1 - p / .58 : 0;
+      var bo = p > .28 ? (p - .28) / .72 : 0;
+      A.style.opacity = String(Math.max(0, ao));
+      B.style.opacity = String(Math.min(1, bo));
+      A.style.transform = 'translateY(' + (-amp * 3).toFixed(2) + 'px) scale(' + (1 - amp * .05).toFixed(3) + ')';
+      B.style.transform = 'translateY(' + (amp * 3).toFixed(2) + 'px) scale(' + (1 - amp * .05).toFixed(3) + ')';
+      if (p >= 1) { finish(); return; }
+      raf = requestAnimationFrame(frame);
+    }
+    function finish() {
+      if (done) return; done = true;
+      cancelAnimationFrame(raf);
+      if (!el.isConnected || el.__gmSeq !== seq) { el.__gmBusy = false; return; }
+      el.__gmBusy = false;
+      var fin = el.getAttribute('data-morph-txt');
+      el.classList.remove('wl-gm');
+      el.textContent = fin == null ? next : fin;
+    }
+    el.__gmEnd = finish;
+    raf = requestAnimationFrame(frame);
+  }
+  /* 同字重播：点按钮时让它自己的字翻一下（图标类元素不动，避免破坏 <i>） */
+  function replay(el) {
+    if (!el || el.children.length) return;
+    var t = (el.textContent || '').trim();
+    if (!t || t.length > 20) return;
+    el.removeAttribute('data-morph-txt');
+    morphSwap(el, t, { force: true, max: 20 });
+  }
+
+  /* 把「删除 / 清空 / 重置」这类破坏性按钮换成红色药丸（小号） */
+  function redifyBank() {
+    var list = document.querySelectorAll('.btn, .ad-btn, button');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.classList.contains('wl-redbtn')) continue;
+      if (el.closest('#chatWin, #adMask, #wlLogin, #wlSwitch, #aboutModal, #quickbar')) continue;
+      var t = (el.textContent || '').trim();
+      if (!/^(删除|清空|重置|移除)/.test(t)) continue;
+      if (t.length > 14) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width > 220) continue;
+      el.classList.add('wl-redbtn', 'sm');
+    }
+  }
+  function watchRedify() {
+    redifyBank();
+    if (window.__wlRedify) return;
+    window.__wlRedify = new MutationObserver(function () { redifyBank(); });
+    window.__wlRedify.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function globalMorph(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var el = t.closest('button, .btn, .qb, .icon-btn, .chat-chip, .tab, .pill, .chat-preset, .ad-min, .opt, .qc-opt, .wl-sfx');
+    if (!el) return;
+    if (el.closest('#chatInput, #chatWin textarea, #wlLogin')) return;
+    replay(el);
+  }
+  function watchTextMorph(sel) {
+    var els = document.querySelectorAll(sel);
+    for (var i = 0; i < els.length; i++) (function (el) {
+      if (el.__wlMorphMo) return;
+      el.setAttribute('data-morph-txt', el.textContent || '');
+      var mo = new MutationObserver(function () {
+        if (MORPHING > 0 || el.__gmBusy) return;
+        var now = el.textContent || '';
+        if (now && now !== el.getAttribute('data-morph-txt')) morphSwap(el, now);
+      });
+      mo.observe(el, { childList: true, characterData: true, subtree: true });
+      el.__wlMorphMo = mo;
+    })(els[i]);
+  }
+  function popIcon(el) { if (!el) return; el.classList.remove('wl-pop'); void el.offsetWidth; el.classList.add('wl-pop'); }
+
+  function ensureSendUI() {
+  var b = document.getElementById('chatSend');
+  if (!b || b.querySelector('.mx-send')) return b;
+  var txt = (b.textContent || '').trim();
+  b.textContent = '';
+  var svg = document.createElementNS(MX_NS, 'svg');
+  svg.setAttribute('class', 'mx-send');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  var path = mxPath(svg);
+  b.__mx = mxCreate(path, MX_PLANE);
+  var span = document.createElement('span');
+  span.className = 'mx-txt';
+  span.id = 'chatSendTxt';
+  span.textContent = txt || '\u53d1\u9001';
+  b.appendChild(svg);
+  b.appendChild(span);
+  return b;
+}
+function paintSendIcon(busy) {
+  var b = document.getElementById('chatSend');
+  if (!b) return;
+  var path = b.querySelector('.mx-send path');
+  if (!path) return;
+  if (!b.__mx) b.__mx = mxCreate(path, busy ? MX_STOP : MX_PLANE);
+  else mxTo(b.__mx, busy ? MX_STOP : MX_PLANE);
+}
+function watchSend() {
+  var b = document.getElementById('chatSend');
+  if (!b || b.__mxWatched) return;
+  b.__mxWatched = true;
+  paintSendIcon(b.dataset.mode === 'busy');
+  if (window.MutationObserver) {
+    new MutationObserver(function () { paintSendIcon(b.dataset.mode === 'busy'); })
+      .observe(b, { attributes: true, attributeFilter: ['data-mode'] });
+  }
+}
+function initMx() {
+  watchRedify();
+  ensureSendUI(); watchSend();
+  var n = 0;
+  var t = setInterval(function () {
+    n++;
+    if (ensureSendUI()) { watchSend(); clearInterval(t); return; }
+    if (n > 120) clearInterval(t);
+  }, 400);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMx, { once: true });
+else setTimeout(initMx, 0);
+
+function replaceSfx() {
     var btn = document.getElementById('sfxBtn');
     if (!btn) return false;
     if (btn.getAttribute('data-uikit') === '1') return true;
@@ -47519,6 +48095,7 @@ try { renderHome(); } catch (e) { }
       // 直接点原按钮一次，沿用页面自己的开关逻辑（会写 localStorage.wordlab_sfx）
       btn.click();
       if (typeof sfxOn === 'boolean') chk.checked = sfxOn;
+      popIcon(chk.parentNode);
       // 沿用页面自己的音效开关逻辑（本机设置被 ng-defaults 锁定，存储值可能不变，属预期）
     });
     return true;
@@ -47586,7 +48163,8 @@ try { renderHome(); } catch (e) { }
   function hideTip() {
     if (tipTimer) { clearTimeout(tipTimer); tipTimer = 0; }
     if (tipEl) tipEl.classList.remove('on');
-    tipCur = null; tipPending = null;
+    tipCur = null;
+    hideCard(); tipPending = null;
   }
 
   /* ---------- W3：关于按钮（原来用包裹层，鼠标扫到按钮上方也会弹、而且位置算错） ---------- */
@@ -47632,7 +48210,7 @@ try { renderHome(); } catch (e) { }
   }
   function wordsHost(el) {
     if (!el || el.nodeType !== 1) return null;
-    if (el.closest('.wl-ub')) return null;
+    if (el.closest('.wl-ub, .wl-gcard')) return null;
     if (el.closest('input, textarea, select, #chatWin, #chatFab, .ad-box, .wl-logout, .wl-sfx')) return null;
     var txt = (el.textContent || '').trim();
     if (!txt || txt.length > 40) return null;
@@ -47653,6 +48231,62 @@ try { renderHome(); } catch (e) { }
     var ex = exTxt ? '<span class="wl-ub-ex">' + tipEsc(exTxt) + '</span>' : '';
     return '<div class="wl-ub-head">' + tipEsc(it.w) + ph + pos + '</div>' + body + ex;
   }
+  /* ---------- W4：单词悬停卡（Uiverse.io by Amine-maker - https://uiverse.io/Amine-maker/tasty-panda-0
+     MIT License, Copyright (c) Amine-maker (amine djennadi) ---------- */
+  var cardEl = null, cardCur = null;
+  function cardInner(it) {
+    var ph = it.ph ? '<span class="wlg-ph">/' + tipEsc(it.ph) + '/</span>' : '';
+    var pos = it.pos ? '<span class="wlg-pos">' + tipEsc(it.pos) + '</span>' : '';
+    var mm = it.m ? tipEsc(it.m) : '';
+    return '' +
+      '<div class="wlg-inner">' +
+        '<div class="wlg-map"></div>' +
+        '<div class="wlg-pin"></div>' +
+        '<div class="wlg-cloud c1"></div><div class="wlg-cloud c2"></div><div class="wlg-cloud c3"></div>' +
+        '<div class="wlg-body">' +
+          '<div class="wlg-head"><span class="wlg-w">' + tipEsc(it.w) + '</span>' + ph + pos + '</div>' +
+          (mm ? '<div class="wlg-m">' + mm + '</div>' : '') +
+        '</div>' +
+      '</div>';
+  }
+  function showCard(el, it) {
+    if (!cardEl) {
+      cardEl = document.createElement('div');
+      cardEl.id = 'wlWordCard'; cardEl.setAttribute('role', 'tooltip');
+      cardEl.className = 'wl-gcard';
+      document.body.appendChild(cardEl);
+    }
+    cardEl.innerHTML = cardInner(it);
+    cardEl.classList.remove('on', 'out');
+    void cardEl.offsetWidth;          /* 让入场动画每次都重播 */
+    var r = el.getBoundingClientRect();
+    var w = cardEl.offsetWidth || 208;
+    var h = cardEl.offsetHeight || 120;
+    var left = r.left + r.width / 2 - w / 2;
+    left = Math.min(Math.max(8, left), innerWidth - w - 8);
+    var top = r.top - h - 12;
+    if (top < 8) top = r.bottom + 12;
+    cardEl.style.left = Math.round(left) + 'px';
+    cardEl.style.top = Math.round(top) + 'px';
+    cardEl.classList.add('on');
+    cardCur = el;
+  }
+  function hideCard() {
+    if (tipTimer) { clearTimeout(tipTimer); tipTimer = 0; }
+    tipPending = null;
+    if (cardEl && cardEl.classList.contains('on')) {
+      cardEl.classList.remove('on');
+      cardEl.classList.add('out');
+      var el = cardEl;
+      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) el.classList.remove('out');
+      el.addEventListener('animationend', function onc() {
+        el.removeEventListener('animationend', onc);
+        el.classList.remove('out');
+      });
+    }
+    cardCur = null;
+  }
+
   function wordTips() {
     var m = bank();
     if (!Object.keys(m).length) return false;
@@ -47665,20 +48299,41 @@ try { renderHome(); } catch (e) { }
       if (!it) return;
       tipPending = el;
       if (tipTimer) clearTimeout(tipTimer);
-      tipTimer = setTimeout(function () { showTip(el, wordTipHtml(it), 'wl-ub-word'); }, 600);
+      tipTimer = setTimeout(function () { showCard(el, it); }, 380);
     }, true);
     document.addEventListener('pointerout', function (e) {
       var el = wordsHost(e.target);
-      if (el && (tipCur === el || tipPending === el)) hideTip();
+      if (el && (cardCur === el || tipPending === el)) hideCard();
     }, true);
-    window.addEventListener('scroll', hideTip, true);
+    window.addEventListener('scroll', hideCard, true);
+  document.addEventListener('click', globalMorph, true);   /* 点在按钮上：让它自己的字翻一下 */
     return true;
+  }
+
+  /* 未登录时不该出现「退出登录」：按 PORTAL.session() 的真假显隐，登录/切换后自动跟上 */
+  function paintLogout(){
+    var el = document.getElementById('wlLogout');
+    if (!el) return;
+    var on = false;
+    try { var s = window.PORTAL && PORTAL.session && PORTAL.session(); on = !!(s && (s.role || s.name || s.user)); } catch (e) { on = false; }
+    el.style.display = on ? 'flex' : 'none';
+  }
+  function watchLogout(){
+    paintLogout();
+    if (watchLogout._t) return;
+    var n = 0;
+    watchLogout._t = setInterval(function () {
+      paintLogout();
+      if (++n > 240) { clearInterval(watchLogout._t); watchLogout._t = null; }
+    }, 500);
   }
 
   function boot() {
     var tries = 0;
     (function tick() {
+      watchLogout();
       var a = replaceSfx(), b = addLogout(), c = tooltipAbout(), d = wordTips();
+      if (a && b) watchTextMorph('#themeBtn, #strictBtn, #defLangBtn, #chatSendTxt, #chatImp, #chatStatus, #qbRole, #wlRoleBadge');
       if ((a && b && c && d) || ++tries > 40) return;
       setTimeout(tick, 250);
     })();
@@ -47687,7 +48342,8 @@ try { renderHome(); } catch (e) { }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 300); });
   else setTimeout(boot, 300);
 
-  window.WLUIKIT = { replaceSfx: replaceSfx, addLogout: addLogout, tooltipAbout: tooltipAbout, wordTips: wordTips, hideTip: hideTip };
+  window.MORPHUI = { ensureSendUI: ensureSendUI, paintSendIcon: paintSendIcon, create: mxCreate, morphTo: mxTo, redify: redifyBank };
+window.WLUIKIT = { paintLogout: paintLogout, replaceSfx: replaceSfx, addLogout: addLogout, tooltipAbout: tooltipAbout, wordTips: wordTips, hideTip: hideTip, morphSwap: morphSwap, watchTextMorph: watchTextMorph, popIcon: popIcon };
 })();
 
 </script>

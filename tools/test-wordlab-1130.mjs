@@ -18,7 +18,7 @@ assert.ok(controlsCss.includes('body[data-theme="dark"] .wl-nt-box,body[data-the
 assert.ok(controlsCss.includes('--panel-2:var(--panel2,'), 'admin inputs inherit the real themed surface');
 assert.ok(controlsCss.includes('body[data-theme="dark"] .ad-box .ad-btn:not(.ghost):not(.danger)'), 'dark filled buttons keep contrasting text');
 const drain = async () => { for(let i=0;i<20;i++) await Promise.resolve(); };
-function harness(source, seam = '', initial = {}) {
+export function harness(source, seam = '', initial = {}) {
   const storage = new Map(Object.entries(initial)), nodes = new Map(), timers = [], requests = [], events = new Map();
   const persist = { getItem:k=>storage.get(k)??null, setItem:(k,v)=>storage.set(k,String(v)), removeItem:k=>storage.delete(k) };
   function node(id='') {
