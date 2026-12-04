@@ -12,7 +12,7 @@ function moduleSource(name) {
   const start = page.indexOf('/* ===== '+name+' ===== */');
   const tail = page.slice(start + 10), next = tail.search(/\/\* ===== [a-z0-9-]+\.js ===== \*\//);
   assert.ok(start >= 0, 'module present: '+name);
-  return page.slice(start, next < 0 ? page.indexOf('</script>', start) : start + 10 + next);
+  return page.slice(start, Math.min(page.indexOf('</script>', start), next < 0 ? Infinity : start + 10 + next));
 }
 const drain = async () => { for (let i=0;i<20;i++) await Promise.resolve(); };
 const chat = moduleSource('ng-chat.js'), ui = moduleSource('ng-uikit.js'), admin = moduleSource('ng-admin.js');
@@ -98,7 +98,7 @@ assert.ok(!admin.includes('/api/state/api/'));
 assert.ok(admin.includes('正在删除并同步到云端')&&admin.includes('已删除（本机生效），云端同步失败'));
 assert.ok(admin.includes("TIPL.setAttribute('role', 'tooltip')")&&admin.includes("addEventListener('focusin'"));
 // Morph tests use tiny local nodes, including cleanup when a long or reduced-motion update interrupts.
-const u=harness(ui,'window.__ui1201={card:cardInner,hide:hideCard};');
+const u=harness(ui,'window.__ui1201={card:cardInner,hide:hideCard};',{},'window.WLUIKIT =');
 let reduced=false,rafCalls=0;u.ctx.matchMedia=()=>({matches:reduced});u.ctx.requestAnimationFrame=()=>++rafCalls;u.ctx.cancelAnimationFrame=()=>{};
 const create=u.ctx.document.createElement;u.ctx.document.createElement=()=>{const n=create();n.querySelector=()=>u.node();return n;};
 const el=u.node();el.textContent='old';u.ctx.WLUIKIT.morphSwap(el,'new');assert.equal(el.__gmBusy,true);assert.equal(el.getAttribute('aria-label'),'new');

@@ -5,7 +5,8 @@ import vm from 'node:vm';
 const page = fs.readFileSync(new URL('../public/member-works/wordlab/WordLab.html', import.meta.url), 'utf8');
 function moduleSource(name, next) {
   const a = page.indexOf('/* ===== '+name+' ===== */');
-  const b = next ? page.indexOf('/* ===== '+next+' ===== */', a) : page.lastIndexOf('</script>');
+  const following = page.slice(a + 10).search(/\/\* ===== [a-z0-9-]+\.js ===== \*\//);
+  const b = next ? page.indexOf('/* ===== '+next+' ===== */', a) : Math.min(page.indexOf('</script>', a), following < 0 ? Infinity : a + 10 + following);
   assert.ok(a >= 0 && b > a, 'module boundary: '+name);
   return page.slice(a,b);
 }
@@ -18,7 +19,7 @@ assert.ok(controlsCss.includes('body[data-theme="dark"] .wl-nt-box,body[data-the
 assert.ok(controlsCss.includes('--panel-2:var(--panel2,'), 'admin inputs inherit the real themed surface');
 assert.ok(controlsCss.includes('body[data-theme="dark"] .ad-box .ad-btn:not(.ghost):not(.danger)'), 'dark filled buttons keep contrasting text');
 const drain = async () => { for(let i=0;i<20;i++) await Promise.resolve(); };
-export function harness(source, seam = '', initial = {}) {
+export function harness(source, seam = '', initial = {}, seamAnchor = '') {
   const storage = new Map(Object.entries(initial)), nodes = new Map(), timers = [], requests = [], events = new Map();
   const persist = { getItem:k=>storage.get(k)??null, setItem:(k,v)=>storage.set(k,String(v)), removeItem:k=>storage.delete(k) };
   function node(id='') {
@@ -42,6 +43,7 @@ export function harness(source, seam = '', initial = {}) {
     document:{readyState:'loading',getElementById:id=>nodes.get(id)||null,querySelector:()=>null,querySelectorAll:()=>[],
       createElement:()=>node(), addEventListener:(k,fn)=>events.set('doc:'+k,fn),activeElement:null},
     navigator:{}, location:{reload(){}}, innerWidth:390, innerHeight:844,
+    MutationObserver:class { observe(){} disconnect(){} },
     setTimeout(fn,delay){const t={fn,delay,cleared:false};timers.push(t);return timers.length;},
     clearTimeout(id){if(timers[id-1])timers[id-1].cleared=true;},
     setInterval(){return 1;},clearInterval(){},
@@ -50,8 +52,14 @@ export function harness(source, seam = '', initial = {}) {
     getComputedStyle:()=>({display:'block'}),confirm:()=>true };
   ctx.window=ctx; ctx.document.body=node('body'); ctx.document.head=node('head');
   vm.createContext(ctx);
-  const close=source.lastIndexOf('})();');
-  try{vm.runInContext(source.slice(0,close)+seam+'\n'+source.slice(close),ctx);}catch{throw new Error('1130 fixture initialization failed; source withheld');}
+  // UI-kit now has independent Uiverse IIFEs after its original closure.
+  const anchor = seamAnchor ? source.indexOf(seamAnchor) : -1;
+  assert.ok(!seamAnchor || anchor >= 0, 'fixture seam anchor retained');
+  const close=seamAnchor ? source.indexOf('})();', anchor) : source.lastIndexOf('})();');
+  try{vm.runInContext(source.slice(0,close)+seam+'\n'+source.slice(close),ctx);}catch(e){
+    const detail = /^(?:[\w.$]+ is not (?:defined|a function)|Unexpected token '[;}]')$/.test(e.message) ? ': '+e.message : '';
+    throw new Error('1130 fixture initialization failed ('+e.name+')'+detail+'; source withheld');
+  }
   return {ctx,storage,nodes,timers,requests,events,node,respond:fn=>{responder=fn;}};
 }
 
@@ -119,7 +127,8 @@ for(const kind of ['fetch','push']) {
   assert.equal(h.storage.get('wordlab_notice_cache'),cached,'late admin response ignored');
 }
 // Creating then cancelling must not leave a blank publishable record.
-const editor=harness(admin,adminSeam,{wordlab_notice_cache:cached});
+// 12.4 notice rows use the real shared wlDel helper; do not replace it with a test stub.
+const editor=harness(uikit+'\n'+admin,adminSeam,{wordlab_notice_cache:cached});
 editor.ctx.__noticeTest.tab();const body=editor.node('adBody');
 for(const id of ['adNewNotice','adPullNotice','adPushNotice','anSave','anPrev','anCancel','anMain','anTitle','anSub','anClose','anOn']) editor.nodes.set(id,editor.node(id));
 editor.respond(async()=>({ok:false}));editor.ctx.__noticeTest.render(body);await drain();
@@ -130,14 +139,14 @@ assert.ok(admin.includes('请先保存或取消当前编辑'));
 assert.ok(admin.includes('WLNOTICE.show([o], { preview: true })'));
 
 const uiSeam='window.__uikitTest={html:wordTipHtml,bank:bank};';
-const ui=harness(uikit,uiSeam,{wordlab_v1:JSON.stringify([{w:'constructor',m:'meaning'}])});
+const ui=harness(uikit,uiSeam,{wordlab_v1:JSON.stringify([{w:'constructor',m:'meaning'}])},'window.WLUIKIT =');
 const malicious={w:'<img src=x>',ph:'<b>',pos:'<i>',m:'<script>bad</script>',ex:'<img src=y>'};
 const tip=ui.ctx.__uikitTest.html(malicious);
 assert.ok(!tip.includes('<img')&&!tip.includes('<script>')&&!tip.includes('<b>')&&!tip.includes('<i>'),'all imported vocabulary fields escaped');
 assert.ok(tip.includes('&lt;img'));
 assert.equal(Object.getPrototypeOf(ui.ctx.__uikitTest.bank()),null);
 assert.equal(ui.ctx.__uikitTest.bank().constructor.w,'constructor','opaque word names use own properties');
-assert.equal(Object.keys(harness(uikit,uiSeam,{wordlab_v1:'{}'}).ctx.__uikitTest.bank()).length,0);
+assert.equal(Object.keys(harness(uikit,uiSeam,{wordlab_v1:'{}'},'window.WLUIKIT =').ctx.__uikitTest.bank()).length,0);
 assert.ok(uikit.includes('var it = bank()[norm(el.textContent)]'),'hover refreshes vocabulary after course changes');
 const parent=ui.node(),sfx=ui.node('sfxBtn');sfx.parentNode=parent;
 parent.insertBefore=function(n){this.appendChild(n);};
