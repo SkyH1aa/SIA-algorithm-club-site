@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WordLab · 多语言词库 · OCR · 闯关</title>
-<meta name="wordlab-source" content="12.4-2bddbae63493167a">
+<meta name="wordlab-source" content="1207-8d11ef7d18b93c8e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3EW%3C/text%3E%3C/svg%3E">
 <style>
 :root{--wl-bg:transparent;--dx:0px;--dy:0px;
@@ -4982,7 +4982,7 @@ body[data-bgfx="off"] [class*="bg-anim"]{animation:none!important}
   </header>
   <!-- 顶栏第二行：管理 · 工具 快捷直达（原来只在主页底部，进游戏后要去管理得先回主页） -->
   <div class="quickbar" id="quickbar" role="toolbar" aria-label="管理与工具快捷入口">
-    <a class="qb" href="../../../index.html" title="返回社团主页" style="text-decoration:none">← 返回社团主页</a>
+    <a class="qb" id="wordlabClubReturn" href="../../../index.html" title="返回社团主页" style="text-decoration:none;width:auto!important;flex:0 0 auto!important;padding:0 10px!important;color:var(--txt)">← 返回社团主页</a>
     <button class="qb" data-p="home" onclick="goHome()" title="一键回到主页（Alt+H）"><i>🏠</i><span>主页</span></button>
     <span class="qb-sep"></span>
     <span class="qb-lab">管理</span>
@@ -32556,6 +32556,258 @@ a[role="button"]:hover{
   }
 }
 
+/* ===== ng-resp.css ===== */
+/* ==========================================================================
+   ng-resp.css · 手机端与不同尺寸适配（只在窄屏生效）
+   背景：360x640 上 header 169px + #quickbar 129px = 内容起点 318px，占半屏；
+        拼写页虚拟键盘按键仅 24x24，触屏点不准。
+   策略：窄屏压顶栏/压快捷栏/放大键盘键/收窄弹窗；桌面端完全不受影响。
+   ========================================================================== */
+
+/* ---------- 平板竖屏（<=820px）：先收一点，但不隐藏功能 ---------- */
+@media (max-width: 820px){
+  header{padding:12px 14px;gap:8px}
+  header h1{font-size:1.02rem}
+  #quickbar{padding:7px 10px;gap:5px}
+  .qb{padding:3px 8px}
+}
+
+/* ---------- 手机（<=560px） ---------- */
+@media (max-width: 560px){
+  /* 顶栏：一行 logo + 一行控件，隐藏只做锦上添花的词数角标 */
+  header{padding:9px 10px;gap:6px;row-gap:6px}
+  header h1{font-size:.98rem;letter-spacing:.2px}
+  header .logo{width:30px;height:30px;font-size:.95rem}
+  #backBtn{padding:6px 9px}
+  .langpick .lp-btn{padding:6px 9px;font-size:.86rem}
+  .searchwrap{flex:1 1 140px;min-width:120px}
+  .searchwrap input{font-size:.86rem}
+  #cnt{display:none!important}
+  .icon-btn{height:30px;min-height:30px;padding:0 8px;font-size:.84rem;border-radius:8px}
+  .icon-btn .ic{font-size:.92rem}
+
+  /* 快捷栏：小一号 + 去掉纯文字分组标签，行数从 4 降到 2 */
+  #quickbar{padding:6px 8px;gap:4px;row-gap:5px}
+  .qb{padding:2px 6px;border-radius:7px}
+  .qb i{font-size:.82rem}
+  .qb-lab{display:none}
+  .qb-sep{height:16px;margin:0 1px}
+
+  /* 拼写页虚拟键盘：24x24 -> 34x36，触屏可点 */
+  .qbox .row{gap:6px}
+  .qbox .row button.ab,
+  .qbox button.ab{min-width:34px;min-height:36px;font-size:1rem;padding:0 6px;border-radius:8px}
+
+  /* 小触点放大：详情/发音小圆钮（.ab 原 24x24）、字母键（.key 原可缩到 25 宽）、
+     次要按钮（.btn.sm 高 28）、词表里的两行小钮 */
+  .ab{width:32px;height:32px;min-width:32px;min-height:32px}
+  .ab.tts{width:32px;height:32px}
+  .key{min-width:34px}
+  /* ng-uikit.css:404 用 !important 锁死 28px，这里必须同权重+!important 顶掉 */
+  .wrap .btn.sm,.wrap button.btn.sm,button.btn.sm{height:32px!important;min-height:32px!important;padding:0 12px!important;font-size:12.5px!important}
+  #tbl tbody td button.ab{min-width:32px!important;height:28px!important}
+
+  /* 弹窗：一律不超出视口，长内容内部滚动 */
+  .modal{max-width:calc(100vw - 20px)!important;max-height:86vh;overflow:auto}
+  .modal-btns{flex-wrap:wrap}
+
+  /* 右下浮标：往上挪一点，避开全面屏手势条 */
+  #chatFab, .chat-fab, .fx-fab, #fxFab{
+    bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;
+    font-size:.82rem;
+  }
+}
+
+/* ---------- 手机窄宽（<=420px）：快捷栏改方形小格 + 单行横滑 ---------- */
+@media (max-width: 420px){
+  #quickbar{gap:3px;padding:5px 7px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+            -webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #quickbar::-webkit-scrollbar{display:none}
+  #quickbar .qb{min-width:0!important;width:36px;height:36px;flex:0 0 36px;padding:0;justify-content:center;border-radius:8px}
+  #quickbar .qb i{font-size:.88rem}
+  #quickbar .qb-sep,.qb-lab{display:none;flex:0 0 0}
+}
+
+/* ---------- 极窄（<=380px）：再压一档，保证两行内放下 ---------- */
+@media (max-width: 380px){
+  header{gap:5px}
+  .icon-btn{padding:0 6px;font-size:.8rem}
+  #focusBtn,#themeBtn{display:none!important}  /* 专注 / 深浅色 在「词库与设置」里也有入口 */
+  #quickbar .qb{width:34px;height:34px}
+  .qbox .row button.ab{min-width:31px;min-height:34px}
+}
+
+/* ==========================================================================
+   第二轮：跨尺寸结构修复（表格/题库 chips/公告关钮/聊天窗/树/键盘吸底）
+   ========================================================================== */
+
+/* 词条表：表头吸顶，滚动表体时仍能对应列 */
+.tbl-wrap thead th{position:sticky;top:0;z-index:3;background:var(--card);box-shadow:inset 0 -1px 0 var(--line)}
+
+/* AI 题库 chips 被 .qb 皮肤压成 34x34 方块：恢复成可读的药丸，删除键内联 */
+.qb.qi-bank{width:auto!important;min-width:96px!important;height:32px!important;padding:0 10px!important;
+  justify-content:flex-start!important;gap:6px!important}
+.qb.qi-bank .wl-del-wrap,.qb.qi-bank .wl-del-wrap .wl-del{width:32px!important;height:32px!important;min-width:32px!important}
+
+/* 长公告：关闭键随滚动常驻右上 */
+.wl-nt{position:relative}
+#wnX{position:sticky!important;top:0;float:right;z-index:4;height:28px;width:28px;display:grid;place-items:center}
+
+/* AI 对话浮窗的三个小键（最小/最大化/关闭）别小于 28 */
+#cwClose,#cwMax,#cwMin{width:28px;height:28px;min-width:28px;min-height:28px}
+
+/* 平板竖屏：三列玩法卡在这些宽度上原本被 2 列规则压住 */
+@media (min-width:700px) and (max-width:1024px){
+  .g3{grid-template-columns:repeat(3,1fr)!important}
+  .g4{grid-template-columns:repeat(3,1fr)!important}
+}
+
+@media (max-width: 560px){
+  /* 虚拟键盘真正吸底（fixed）：拼写/接龙类页面 360 首屏也能直接敲字。
+     只在含有 .vkb 的版面里生效，别的页面不受影响；给正文留出键盘高度。 */
+  /* 小屏进游戏时收起标题栏与快捷栏，把虚拟键盘顶进首屏（键盘自身在文档流里，fixed 会被祖先 transform 影响） */
+  @supports selector(:has(*)){
+    body:has(.vkb) #quickbar{display:none!important}
+    body:has(.vkb) .scope-bar,body:has(.vkb) .gs-scope,body:has(.vkb) #scopeBar{display:none!important}
+    body:has(.vkb) .gh{margin-bottom:6px}
+    body:has(.vkb) .sc-intro,body:has(.vkb) .g-tip{display:none!important}
+  }
+  /* 教师树 / 词表里的小圆钮 */
+  .tc-mini{min-width:30px;min-height:30px}
+  #tbl tbody td button.ab{min-width:30px!important;height:30px!important}
+  /* 设置面板里的三列语言位置选择器在 360 下会右溢 */
+  .lgp-pos{min-width:0!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .lgp-p{padding:6px 2px;font-size:.8rem}
+}
+
+@media (max-width: 420px){
+  /* 玩法卡在小屏一行一个，避免半张卡 */
+  .g3,.g4{grid-template-columns:1fr!important}
+}
+
+/* ---------- 横屏矮屏（高度很小，如 640x360 的手机横放）：顶栏吸顶不占位 ---------- */
+@media (max-height: 460px) and (orientation: landscape){
+  header{position:sticky;top:0;padding:6px 10px;gap:6px}
+  #quickbar{position:sticky;top:0;padding:4px 8px}
+  .qb{padding:1px 5px}
+}
+
+
+
+/* ── 手机虚拟键盘吸底（由 ng-mobile.js 把 .vkb 搬进 .vkb-dock） ── */
+.vkb-dock{position:fixed;left:0;right:0;bottom:0;z-index:70;
+  background:var(--card,#fff);border-top:1px solid var(--line,#e2e8f0);
+  border-radius:14px 14px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));
+  max-height:52vh;overflow:auto;box-shadow:0 -12px 28px -16px rgba(15,23,42,.45)}
+.vkb-dock .vkb{margin:0;border:0;background:transparent;box-shadow:none;padding:0}
+body.vkb-docked .ap-card,body.vkb-docked .flashcard{margin-bottom:10px}
+body.vkb-docked{padding-bottom:calc(var(--vkb-h,300px) + 12px)}
+/* 极窄屏：压键盘高度，给题面多留空间 */
+@media (max-width:400px){
+  .vkb{padding:6px!important;gap:5px!important}
+  .vkb-box{padding:6px!important;border-radius:12px!important}
+  .vkb-key{height:38px!important;font-size:15px!important;border-radius:9px!important}
+}
+/* ≤420 且键盘吸底时：收起快捷栏与面包屑，把题面顶到键盘上方 */
+@media (max-width:420px){
+  body.vkb-docked #quickbar{display:none!important}
+  body.vkb-docked .pgback{display:none!important}
+  body.vkb-docked .vkb{padding-top:8px!important}
+}
+/* 键盘吸底时把浮标抬到键盘上方，避免被盖 */
+body.vkb-docked #chatFab{bottom:calc(var(--vkb-h,300px) + 12px)!important}
+body.vkb-docked #quizFab{bottom:calc(var(--vkb-h,300px) + 74px)!important}
+/* 云端同步输入框在窄卡片里不撑破 */
+#syncCloud #davUrl,#syncCloud #davUser,#syncCloud #davPass{min-width:0;width:100%;box-sizing:border-box}
+#syncCloud .row,#syncCloud .grow,#syncCloud .dav-row{flex-wrap:wrap}
+/* 切页动画的 16px 位移不再产生横向滚动条 */
+html{overflow-x:clip}
+/* 手机上关掉整页滑入动画：它会瞬时造出横向溢出 */
+@media (max-width:900px){ section.view-anim{animation:none!important} }
+/* 审计修：词表折叠列 + 压行高（≤560） */
+@media (max-width:560px){
+  .tbl-wrap #tbl th:nth-child(5),.tbl-wrap #tbl td:nth-child(5),
+  .tbl-wrap #tbl th:nth-child(6),.tbl-wrap #tbl td:nth-child(6),
+  .tbl-wrap #tbl th:nth-child(7),.tbl-wrap #tbl td:nth-child(7){display:none!important}
+  #tbl th,#tbl td{padding:6px 6px!important;font-size:12.5px!important}
+  #tbl td:nth-child(4){max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  #tbl td .ab{width:28px!important;height:28px!important}
+  /* 聊天窗：工具行换行，别被 overflow-x:hidden 裁掉 */
+  #chatWin .cw-body{overflow-x:visible!important}
+  #chatWin .chat-foot,#chatWin .chat-compose{flex-wrap:wrap!important}
+  #chatWin .chat-foot .btn{flex:1 1 30%!important;min-width:0}
+  #chatWin .ai-ta{min-width:0!important;width:100%!important}
+  /* 快捷栏可横滑：右缘渐隐提示 */
+  #quickbar{-webkit-mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 26px),transparent)}
+}
+@media (max-width:430px){
+  .tbl-wrap #tbl th:nth-child(4),.tbl-wrap #tbl td:nth-child(4){display:none!important}
+  #aboutBtn{height:32px!important;min-height:32px!important;padding:0 8px!important}
+}
+/* 审计：小触点托底 */
+button.sc{min-width:32px;min-height:32px}
+
+@media (max-width:560px){
+  .hm-keys{gap:6px!important}
+  .hm-key{min-width:44px!important;min-height:44px!important;font-size:16px!important}
+  .keyrow{gap:6px!important;flex-wrap:wrap!important}
+  .keyrow .key{min-width:44px!important;min-height:44px!important}
+  .an-keys{gap:6px!important}
+  .an-key{min-width:44px!important;min-height:44px!important;font-size:16px!important}
+  .mc-keys{gap:8px!important}
+  .mc-key{min-width:52px!important;min-height:44px!important}
+  .mc-grid{grid-template-columns:repeat(4,1fr)!important;gap:6px!important}
+  .mc-cell{min-width:0!important;min-height:44px!important}
+  .bg-grid{display:grid!important;grid-template-columns:repeat(5,1fr)!important;gap:8px!important}
+  .bg-cell{min-height:52px!important;height:auto!important;aspect-ratio:auto!important;white-space:normal!important;word-break:break-word!important;font-size:12px!important;line-height:1.2!important;padding:6px 4px!important}
+  .wh-hole{height:auto!important;min-height:92px!important}
+  .wh-hole>*{white-space:normal!important;word-break:break-word!important;line-height:1.15!important}
+  .ph-card{height:auto!important;min-height:61px!important}
+  .ph-card .ph-t,.ph-card small{white-space:normal!important;word-break:break-word!important}
+  .ws-grid{max-width:100%!important;overflow-x:auto!important}
+}
+
+@media (max-width:560px){
+  .wh-hole{white-space:normal!important;word-break:break-word!important;font-size:11px!important;line-height:1.15!important}
+  .bg-cell{display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important}
+}
+
+@media (max-width:560px){
+  #p-whack .wh-hole, #p-whack .wh-hole *{white-space:normal!important;word-break:break-word!important;overflow-wrap:anywhere!important}
+  #p-whack .wh-hole{height:auto!important;min-height:96px!important;font-size:11px!important;line-height:1.12!important;padding:4px!important}
+  #p-wsearch .ws-grid{overflow-x:auto!important;-webkit-overflow-scrolling:touch}
+}
+
+/* ===== AI 对话浮窗：小屏整屏 sheet，避免“显示不全” ===== */
+@media (max-width: 640px), (max-height: 620px) {
+  #chatWin {
+    left: 0 !important; right: 0 !important; top: 0 !important; bottom: 0 !important;
+    width: 100vw !important; max-width: none !important;
+    height: 100vh !important; max-height: none !important;
+    border-radius: 0 !important; border: 0 !important; z-index: 9800 !important;
+    background: var(--panel) !important; backdrop-filter: none !important;
+  }
+  #chatWin .cw-head { padding: 8px 10px !important; gap: 6px !important; font-size: 13px !important; }
+  #chatWin .cw-head .cw-tip { display: none !important; }
+  #chatWin .cw-btn { width: 28px !important; height: 28px !important; }
+  #chatWin .cw-head select, #chatWin #cwSizes { width: auto !important; min-width: 62px !important; max-width: 96px !important; font-size: 12px !important; }
+  #chatWin .cw-body { padding: 6px 8px 10px !important; }
+  #chatWin .chat-thread { min-height: 84px !important; }
+  #chatWin .chat-foot { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; }
+  #chatWin .chat-foot .btn { flex: 1 1 42% !important; min-width: 0 !important; }
+  #chatWin .chat-compose { gap: 5px !important; }
+  #chatWin .chat-body { max-width: 94% !important; }
+}
+@supports (height: 100dvh) {
+  @media (max-width: 640px), (max-height: 620px) { #chatWin { height: 100dvh !important; } }
+}
+
+/* 小屏 sheet：状态行独占一行，底部三个按钮排满两行 */
+@media (max-width: 640px), (max-height: 620px) {
+  #chatWin .chat-foot > *:not(.btn) { flex: 1 1 100% !important; }
+  #chatWin .chat-foot { align-items: center !important; }
+}
+
 
 /* Public-site accessibility and small-screen bounds for the new controls. */
 /* The legacy dark --ink is a surface token, not a readable text color. */
@@ -49612,7 +49864,7 @@ window.WLUIKIT = { paintLogout: paintLogout, replaceSfx: replaceSfx, addLogout: 
     var p = document.createElement('div');
     p.id = 'svPop';
     p.innerHTML = '<div class="p-card"><h3>📝 ' + CFG.title + '</h3><p>' + CFG.sub + '</p>' +
-      '<div class="p-btns"><button class="sv-btn g" onclick="window.__svLater()">我知道了</button>' +
+      '<div class="p-btns"><button class="sv-btn g" onclick="window.__svLater()">不填写</button>' +
       '<button class="sv-btn p" onclick="window.__svNow()">填写</button></div></div>';
     document.body.appendChild(p);
     showDialog(p);
@@ -49825,6 +50077,164 @@ window.WLUIKIT = { paintLogout: paintLogout, replaceSfx: replaceSfx, addLogout: 
   else boot();
 
   window.SQ = { arm: arm, skinOld: skinOld, auto: auto, resetAll: resetAll, sec: SEC };
+})();
+
+/* ===== ng-mobile.js ===== */
+/* ng-mobile.js — 小屏手机适配补丁
+   1) 虚拟键盘真正的“吸底”：把页面里的 .vkb 搬到 body 末尾的固定容器里（body 无 transform 祖先，
+      避免 fixed 被祖先 transform 降级成 absolute）；离开该页或宽度变大时原样搬回。
+   2) 任何 .wrap 都可安全重复调用；只处理宽度 ≤ 560 的窄屏，桌面完全不动。
+*/
+(function () {
+  var MAXW = 560;
+  var dock = null, host = null, home = null, homeNext = null;
+
+  function ensureDock() {
+    if (dock && dock.isConnected) return dock;
+    dock = document.createElement('div');
+    dock.className = 'vkb-dock';
+    dock.setAttribute('aria-hidden', 'false');
+    document.body.appendChild(dock);
+    return dock;
+  }
+
+  function lift(el) {
+    if (!el || !el.parentNode) return;
+    if (el.parentNode.classList && el.parentNode.classList.contains('vkb-dock')) return;
+    home = el.parentNode; homeNext = el.nextSibling;
+    ensureDock().appendChild(el);
+    host = el;
+    document.body.classList.add('vkb-docked');
+    var box = el.parentElement;
+    var hr = box ? box.getBoundingClientRect().height : el.getBoundingClientRect().height;
+    if (hr > 0) document.body.style.setProperty('--vkb-h', Math.round(hr) + 'px');
+  }
+
+  function restore() {
+    if (!host) return;
+    document.body.classList.remove('vkb-docked');
+    try {
+      if (home && home.isConnected) {
+        if (homeNext && homeNext.parentNode === home) home.insertBefore(host, homeNext);
+        else home.appendChild(host);
+      } else {
+        var win = document.querySelector('.pg:not(.hide) .vkb-wrap, .pg:not(.hide) .w, .pg:not(.hide) .wrap');
+        (win || document.body).appendChild(host);
+      }
+    } catch (e) {}
+    host = null; home = null; homeNext = null;
+    if (dock && dock.isConnected && !dock.children.length) dock.remove();
+  }
+
+  function pageVisible(el) {
+    if (!el) return true;
+    var s = el.closest('section[id^="p-"]');
+    if (!s) return true;
+    return s.offsetParent !== null && !s.classList.contains('hide') && getComputedStyle(s).display !== 'none';
+  }
+
+  var KB_SEL = ['.vkb', '.hm-keys', '.keyrow', '.an-keys', '.mc-keys','#ty-keys'];
+  function pick() {
+    for (var s = 0; s < KB_SEL.length; s++) {
+      var list = document.querySelectorAll(KB_SEL[s]);
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        if (el.closest('.vkb-dock')) continue;
+        if (!pageVisible(el)) continue;
+        var r = el.getBoundingClientRect();
+        if (el.offsetParent && r.height > 36 && r.width > 120) return el;
+      }
+    }
+    return null;
+  }
+
+  function tick() {
+    var narrow = window.innerWidth <= MAXW;
+    // 已吸底：只有在窄屏且原页面仍然可见时才保持
+    if (host) {
+      if (!narrow || !pageVisible(home) || !host.isConnected) { restore(); }
+      else {
+        var cand0 = pick();
+        if (cand0 && cand0 !== host) { restore(); lift(cand0); }
+        return;
+      }
+    }
+    if (!narrow) return;
+    var kb = pick();
+    if (kb) lift(kb);
+  }
+
+  var t = 0;
+  function debounce() { clearTimeout(t); t = setTimeout(tick, 120); }
+
+  window.addEventListener('resize', debounce, { passive: true });
+  window.addEventListener('orientationchange', debounce, { passive: true });
+  window.addEventListener('hashchange', debounce, { passive: true });
+  if (typeof window.go === 'function') {
+    var g0 = window.go;
+    window.go = function () { var r = g0.apply(this, arguments); setTimeout(tick, 260); return r; };
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    tick();
+    new MutationObserver(debounce).observe(document.body, { childList: true, subtree: true });
+    setInterval(tick, 1200);
+  });
+  if (document.readyState !== 'loading') setTimeout(tick, 300);
+})();
+
+
+
+
+
+/* ===== 手机端提示（一次性） ===== */
+;(function () {
+  var K = 'mobWarnV1', SHOWN = false;
+  function seen() { try { return persGet(K) === '1'; } catch (e) { return false; } }
+  function keep() { try { persSet(K, '1'); } catch (e) {} }
+  function gate() {
+    var card = document.querySelector('.wl-card');
+    var a = document.getElementById('lockMask'), b = document.getElementById('lgMask');
+    return (card && card.offsetParent !== null) ||
+      (a && getComputedStyle(a).display !== 'none') ||
+      (b && (b.classList.contains('on') || getComputedStyle(b).display !== 'none'));
+  }
+  function close() {
+    var d = document.getElementById('mobWarn');
+    if (d) { d.style.opacity = '0'; d.style.transform = 'translateY(8px)'; setTimeout(function () { d.remove(); }, 220); }
+  }
+  function show() {
+    if (SHOWN || seen() || document.getElementById('mobWarn')) return;
+    SHOWN = true;
+    var d = document.createElement('div');
+    d.id = 'mobWarn';
+    d.innerHTML = '<div class="mw-card">' +
+      '<div class="mw-txt"><b>📱 你正在用手机打开</b><span>部分页面可能显示不全（表格、棋盘类）。建议横屏或改用电脑；功能本身都还能用。</span></div>' +
+      '<div class="mw-btns"><button type="button" class="mw-ok">知道了</button><button type="button" class="mw-never">不再提示</button></div>' +
+      '</div>';
+    d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9800;opacity:1;transform:translateY(0);transition:opacity .22s,transform .22s;pointer-events:auto';
+    if (!document.getElementById('mobWarnStyle')) {
+      var st = document.createElement('style'); st.id = 'mobWarnStyle';
+      st.textContent = '#mobWarn .mw-card{max-width:560px;margin:0 auto;background:rgba(15,23,42,.94);color:#f8fafc;border-radius:14px;padding:12px 14px;box-shadow:0 18px 40px -18px rgba(15,23,42,.6);display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}' +
+        '#mobWarn .mw-txt{flex:1 1 200px;font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}' +
+        '#mobWarn .mw-txt b{display:block;font-size:13.5px;margin-bottom:2px}' +
+        '#mobWarn .mw-txt span{color:#cbd5e1}' +
+        '#mobWarn .mw-btns{display:flex;gap:8px;margin-left:auto;align-items:center}' +
+        '#mobWarn button{font:600 12.5px system-ui,sans-serif;border-radius:999px;padding:7px 14px;border:1px solid transparent;cursor:pointer;min-height:32px}' +
+        '#mobWarn .mw-ok{background:#4f46e5;color:#fff}' +
+        '#mobWarn .mw-never{background:transparent;color:#cbd5e1;border-color:rgba(203,213,225,.35)}';
+      document.head.appendChild(st);
+    }
+    document.body.appendChild(d);
+    d.querySelector('.mw-ok').addEventListener('click', function () { keep(); close(); });
+    d.querySelector('.mw-never').addEventListener('click', function () { keep(); close(); });
+    setTimeout(function () { if (document.getElementById('mobWarn')) close(); }, 15000);
+  }
+  function boot() {
+    try { if (innerWidth > 820) return; } catch (e) { return; }
+    setTimeout(function () { if (!seen()) show(); }, 1500);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 900); });
+  else setTimeout(boot, 900);
 })();
 
 </script>

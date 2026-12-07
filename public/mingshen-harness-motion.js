@@ -9,7 +9,7 @@
     const stage = page.querySelector('[data-harness-stage]');
     const screen = stage && stage.querySelector('[data-harness-screen]');
     const flow = page.querySelector('[data-harness-flow]');
-    const overview = document.getElementById('harnessViewOverview');
+    const overview = screen && screen.closest('.harness-view-panel');
     const pointers = Array.from(page.querySelectorAll('[data-harness-pointer]')).filter(node =>
       node.classList.contains('harness-hero-track') || node.classList.contains('harness-screen-wrap'))
       .map(node => ({ node, inside: false, bound: false, frame: null, ticket: 0, point: null }));

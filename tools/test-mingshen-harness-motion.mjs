@@ -145,7 +145,7 @@ function harness(options = {}) {
   const paths = [line.append(new Element()), line.append(new Element())];
   paths.forEach(path => { path.tagName = 'path'; path.attributes.set('pathLength', '1'); });
   const steps = Array.from({ length: 3 }, () => flow.append(new Element('harness-flow-step')));
-  const panels = [stage.append(new Element('harness-view-panel', 'harnessViewOverview')), stage.append(new Element('harness-view-panel', 'details'))];
+  const panels = [stage.append(new Element('harness-view-panel', 'harnessViewSimple')), stage.append(new Element('harness-view-panel', 'harnessViewOverview'))];
   panels[0].append(screen);
   stage.children = stage.children.filter(node => node !== screen);
   panels[1].hidden = true;

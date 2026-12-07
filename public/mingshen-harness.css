@@ -69,6 +69,7 @@ body.club-page.harness-page .harness-handoff { display: grid; grid-template-colu
 body.club-page.harness-page .harness-handoff li { display: flex; align-items: center; gap: 12px; color: var(--club-text-soft); font-size: 13px; line-height: 1.7; }
 body.club-page.harness-page .harness-handoff svg { color: var(--club-accent); }
 body.club-page.harness-page .harness-product-figure { margin: 0; min-width: 0; }
+body.club-page.harness-page .harness-product-figure + .harness-product-figure { margin-top: 32px; }
 body.club-page.harness-page .harness-product-figure figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
 body.club-page.harness-page .harness-product-figure .harness-enlarge { flex-shrink: 0; }
 body.club-page.harness-page .harness-product-points { margin: 24px 0 0; }

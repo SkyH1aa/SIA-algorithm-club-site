@@ -87,14 +87,36 @@ const uniqueId = id => {
   assert.equal(matches.length, 1, id + ': exactly one actual HTML target');
   return matches[0];
 };
+const latest = uniqueId('latest');
+assert.equal(latest.tag, 'section', 'release summary is a real, directly linkable section');
+assert.equal(latest.attrs['aria-labelledby'], 'latestTitle');
+assert.ok(within(uniqueId('latestTitle'), latest));
+for (const key of ['latestTitle', 'latestLead', 'teamTitle', 'teamBody', 'dashboardTitle', 'dashboardBody',
+  'themesTitle', 'themesBody', 'searchTitle', 'searchBody', 'snapshotTitle', 'snapshotBody', 'latestBoundary',
+  'taskBoardCaption', 'usageDashboardCaption', 'latestScreenshotsNote']) {
+  const nodes = pageNodes.filter(node => within(node, latest) && node.attrs['data-i18n'] === 'harness.' + key);
+  assert.equal(nodes.length, 1, '1.3.92: visible bilingual release field ' + key);
+  assert.ok(nodes[0].text.trim(), key + ': readable without JavaScript');
+  for (const lang of ['zh', 'en']) assert.ok(lookup(lang, 'harness.' + key)?.trim(), lang + ': ' + key);
+}
+const releaseLinks = pageNodes.filter(node => node.attrs['data-i18n'] === 'harness.releaseLink');
+assert.equal(releaseLinks.length, 2, 'update summary and download area both link to the release');
+for (const node of releaseLinks) assert.equal(node.attrs.href, repository + '/releases/tag/V1.3.9_2');
+assert.equal(pageNodes.find(node => node.attrs['data-i18n'] === 'harness.releaseSummary').attrs.href, '#latest');
+for (const lang of ['zh', 'en']) {
+  assert.match(lookup(lang, 'harness.releaseSummary'), /1\.3\.92/);
+  assert.match(lookup(lang, 'harness.releaseNote'), /2026-12-05.*V1\.3\.9_2/);
+  assert.match(lookup(lang, 'harness.screenshotHint'), lang === 'zh' ? /简约与光轨.*1\.3\.92.*三栏与紧凑.*较早版本/ : /Simple and Light Trail.*1\.3\.92.*Three-column and compact.*earlier-version/);
+  assert.match(lookup(lang, 'harness.latestScreenshotsNote'), lang === 'zh' ? /调度看板与 Dashboard.*1\.3\.92.*不是性能基准.*较早版本/ : /task board and Dashboard.*1\.3\.92.*not performance benchmarks.*earlier versions/);
+}
 const tablists = pageNodes.filter(node => has(node, 'data-club-tabs'));
 assert.equal(tablists.length, 4, 'screenshots, flow, code and docs each use the shared shell');
 assert.deepEqual(pageNodes.filter(node => node.attrs.role === 'tablist'), tablists, 'no separate unowned tablists');
 assert.deepEqual(pageNodes.filter(node => has(node, 'data-harness-tabs')), tablists, 'each shared group exposes the product feedback hook');
 const groupSpecs = [
   { name: 'screenshots', label: 'viewTabs', panelClass: 'harness-view-panel',
-    tabKeys: ['viewOverview', 'viewLight', 'viewCompactDark', 'viewCompactLight'],
-    targetIds: ['harnessViewOverview', 'harnessViewLight', 'harnessViewCompactDark', 'harnessViewCompactLight'] },
+    tabKeys: ['viewSimple', 'viewLightTrail', 'viewOverview', 'viewLight', 'viewCompactDark', 'viewCompactLight'],
+    targetIds: ['harnessViewSimple', 'harnessViewLightTrail', 'harnessViewOverview', 'harnessViewLight', 'harnessViewCompactDark', 'harnessViewCompactLight'] },
   { name: 'flow', label: 'flowTabs', panelClass: 'harness-demo-panel', states: ['plan', 'work', 'review'],
     tabKeys: ['flowPlan', 'flowWork', 'flowReview'],
     targetIds: ['harnessFlowPlan', 'harnessFlowWork', 'harnessFlowReview'],
@@ -129,7 +151,7 @@ const tabGroups = groupSpecs.map(spec => {
     (node.attrs.role === 'tab' || (node.tag === 'button' && has(node, 'data-tab-target'))));
   assert.deepEqual(shellButtons, tabs, spec.name + ': shell must not bind extra unnamed/non-tab controls');
   assert.equal(tabs.length, spec.tabKeys.length, spec.name + ': expected distinct views');
-  assert.equal(tabs.length, spec.name === 'screenshots' ? 4 : 3, spec.name + ': screenshot set grew, other explorers stay at three');
+  assert.equal(tabs.length, spec.name === 'screenshots' ? 6 : 3, spec.name + ': six screenshot views, other explorers stay at three');
   assert.deepEqual(tabs.map(node => node.attrs['data-i18n']), spec.tabKeys.map(key => 'harness.' + key));
   assert.deepEqual(tabs.map(node => node.attrs['data-tab-target']), spec.targetIds, spec.name + ': stable actual panel targets');
   const explorers = spec.states ? pageNodes.filter(node => node.attrs['data-harness-explorer'] === spec.name) : [];
@@ -170,13 +192,15 @@ const tabGroups = groupSpecs.map(spec => {
 });
 const allTabs = tabGroups.flatMap(group => group.tabs);
 const allTargets = tabGroups.flatMap(group => group.targets);
-assert.equal(new Set(allTabs).size, 13, 'each group owns distinct controls');
-assert.equal(new Set(allTargets).size, 13, 'no panel target aliases within or across groups');
+assert.equal(new Set(allTabs).size, 15, 'each group owns distinct controls');
+assert.equal(new Set(allTargets).size, 15, 'no panel target aliases within or across groups');
 assert.deepEqual(pageNodes.filter(node => node.attrs.role === 'tab'), allTabs, 'no orphan tab controls');
 assert.deepEqual(pageNodes.filter(node => node.attrs.role === 'tabpanel'), allTargets, 'no orphan ARIA panels');
 assert.deepEqual(pageNodes.filter(node => hasClass(node, 'harness-view-panel') || hasClass(node, 'harness-demo-panel')),
   allTargets, 'every product panel is managed by exactly one shared group');
 const screenshotSources = [
+  'assets/mingshen-harness/workspace-simple-1392.webp',
+  'assets/mingshen-harness/workspace-light-trail-1392.webp',
   'assets/mingshen-harness/workspace-orbit-dark.webp',
   'assets/mingshen-harness/workspace-orbit-light.webp',
   'assets/mingshen-harness/workspace-compact-dark.webp',
@@ -194,7 +218,14 @@ for (const [index, panel] of targets.entries()) {
   assert.equal(image.parent.attrs.href, image.attrs.src, 'screenshot link opens the displayed original');
 }
 assert.equal(new Set(targets.map(panel => pageNodes.find(node => node.tag === 'img' && within(node, panel)).attrs.src)).size,
-  screenshotSources.length, 'four distinct screenshots, no reused crops');
+  screenshotSources.length, 'six distinct screenshots, no reused crops');
+for (const [index, key] of ['simpleAlt', 'lightTrailAlt'].entries()) {
+  const image = pageNodes.find(node => node.tag === 'img' && within(node, targets[index]));
+  assert.equal(image.attrs['data-i18n-attr'], 'alt:harness.' + key);
+  assert.equal(image.attrs.width, '2162');
+  assert.equal(image.attrs.height, '1355');
+  for (const lang of ['zh', 'en']) assert.ok(lookup(lang, 'harness.' + key)?.includes('1.3.92'));
+}
 for (const group of tabGroups) {
   for (const target of [group.tablist, ...group.targets]) {
     for (let ancestor = target; ancestor; ancestor = ancestor.parent) {
@@ -232,18 +263,30 @@ for (let index = 1; index < chapterSections.length; index++) {
     'chapter sections stay in navigation order');
 }
 const showcaseSections = [
+  { id: 'harnessTaskBoard', src: 'assets/mingshen-harness/task-board-1392.webp', caption: 'taskBoardCaption', alt: 'taskBoardAlt' },
+  { id: 'harnessDashboard', src: 'assets/mingshen-harness/dashboard-1392.webp', caption: 'usageDashboardCaption', alt: 'usageDashboardAlt' },
   { id: 'workstation', src: 'assets/mingshen-harness/workstation.webp' },
   { id: 'image-studio', src: 'assets/mingshen-harness/image-studio.webp' },
   { id: 'desktop-pet', src: 'assets/mingshen-harness/desktop-pet.webp' }
 ];
-for (const { id, src } of showcaseSections) {
+for (const { id, src, caption, alt } of showcaseSections) {
   const section = uniqueId(id);
   for (let node = section; node; node = node.parent) {
     assert.equal(has(node, 'hidden'), false, id + ': new section must stay visible');
     assert.notEqual(node.attrs['aria-hidden'], 'true', id + ': new section must stay accessible');
   }
-  assert.ok(pageNodes.some(node => /^h[1-6]$/.test(node.tag) && within(node, section) && node.text.trim()),
-    id + ': section heading');
+  if (caption) {
+    assert.equal(section.tag, 'figure', id + ': semantic screenshot figure');
+    assert.ok(within(section, latest), id + ': new screenshot belongs to the 1.3.92 summary');
+    assert.ok(pageNodes.some(node => node.tag === 'figcaption' && within(node, section) &&
+      pageNodes.some(child => within(child, node) && child.attrs['data-i18n'] === 'harness.' + caption)), id + ': translated caption');
+    const enlarge = pageNodes.filter(node => within(node, section) && hasClass(node, 'harness-enlarge'));
+    assert.equal(enlarge.length, 1, id + ': explicit full-size link');
+    assert.equal(enlarge[0].attrs.href, src);
+  } else {
+    assert.ok(pageNodes.some(node => /^h[1-6]$/.test(node.tag) && within(node, section) && node.text.trim()),
+      id + ': section heading');
+  }
   const images = pageNodes.filter(node => node.tag === 'img' && within(node, section));
   assert.equal(images.length, 1, id + ': one actual product screenshot');
   const image = images[0];
@@ -255,6 +298,12 @@ for (const { id, src } of showcaseSections) {
   assert.ok(Number.isInteger(Number(image.attrs.height)) && Number(image.attrs.height) > 0, id + ': true intrinsic height');
   assert.equal(image.attrs.loading, 'lazy', id + ': defer section screenshot');
   assert.equal(image.attrs.decoding, 'async', id + ': decode off the main thread');
+  if (alt) {
+    assert.equal(image.attrs['data-i18n-attr'], 'alt:harness.' + alt);
+    assert.equal(image.attrs.width, '2162');
+    assert.equal(image.attrs.height, '1355');
+    for (const lang of ['zh', 'en']) assert.ok(lookup(lang, 'harness.' + alt)?.includes('1.3.92'));
+  }
   let anchor = image.parent;
   while (anchor && anchor !== section && anchor.tag !== 'a') anchor = anchor.parent;
   assert.equal(anchor && anchor.tag, 'a', id + ': image opens the original');
@@ -263,8 +312,8 @@ for (const { id, src } of showcaseSections) {
 const productImages = pageNodes.filter(node => node.tag === 'img' &&
   (node.attrs.src ?? '').startsWith('assets/mingshen-harness/'));
 assert.deepEqual(productImages.map(node => node.attrs.src),
-  [...screenshotSources, ...showcaseSections.map(section => section.src)], 'all seven distinct product screenshots in order');
-assert.equal(productImages[0].attrs.fetchpriority, 'high', 'first overview screenshot is high priority');
+  [...screenshotSources, ...showcaseSections.map(section => section.src)], 'all eleven distinct product screenshots in order');
+assert.equal(productImages[0].attrs.fetchpriority, 'high', 'default Simple screenshot is high priority');
 for (const image of productImages.slice(1)) {
   assert.equal(image.attrs.loading, 'lazy', image.attrs.src + ': defer below-the-fold screenshots');
 }
@@ -521,7 +570,7 @@ for (const group of shellUI.groups) {
   clickTab(group, destination);
   assertIdempotent(group.name + ': setup after keyboard and visibility repair');
 }
-console.log('Harness integration: 4 independent shared tablists / 13 real panels, reciprocal ARIA and no-JS content, four screenshot views plus three product sections, ordered separate scripts, CSS ownership/reduced motion, real setupTabs clicks/arrows/Home/End/focus/bubbling events/scoped idempotency passed (no browser).');
+console.log('Harness integration: 4 independent shared tablists / 15 real panels, reciprocal ARIA and no-JS content, six screenshot views plus five product figures, ordered separate scripts, CSS ownership/reduced motion, real setupTabs clicks/arrows/Home/End/focus/bubbling events/scoped idempotency passed (no browser).');
 
 const usedKeys = new Set(pageNodes.flatMap(node => Object.entries(node.attrs)
   .filter(([name]) => name.startsWith('data-i18n'))

@@ -11,6 +11,8 @@ const manifest = JSON.parse(await read('public/member-works/wordlab/manifest.web
 assert.match(features, /href="member-works\/wordlab\/WordLab\.html"/);
 // Never pass the page or credential-bearing values to assertions: failures must not print them.
 assert.ok(/href="\.\.\/\.\.\/\.\.\/index\.html"[^>]*>← 返回社团主页<\/a>/.test(page));
+assert.ok(page.includes('id="wordlabClubReturn"'), 'homepage link remains independently targetable');
+assert.ok(page.includes('width:auto!important;flex:0 0 auto!important;padding:0 10px!important;color:var(--txt)'), 'homepage label is not clipped by the upstream square shortcut buttons');
 assert.ok(!/<(?:script|link)\b[^>]*(?:src|href)="[^"\n]*(?:club-shell|club-ui|theme\.js|i18n\.js)/.test(page));
 assert.ok(page.includes('body.wl-role-teacher #quickbar a[href="../../../index.html"]{display:inline-flex!important}'), 'teacher role restrictions retain the club homepage link');
 assert.ok(!/var KEYB = '[A-Za-z0-9+/=]{20,}'/.test(page));
@@ -32,7 +34,9 @@ assert.ok(scripts >= 2, 'compile the original inline application without executi
 
 const defaultsSource = page.slice(page.indexOf('/* ===== ng-defaults.js ===== */'), page.indexOf('/* ===== ng-sitecfg.js ===== */'));
 assert.ok(defaultsSource.length > 0, 'updated member defaults are present');
-assert.ok(/<meta name="wordlab-source" content="12.4-2bddbae63493167a">/.test(page));
+assert.ok(/<meta name="wordlab-source" content="1207-8d11ef7d18b93c8e">/.test(page));
+assert.ok(page.includes('/* ===== ng-mobile.js ===== */'), '1207 mobile module is integrated');
+assert.ok(page.includes('/* ===== ng-resp.css'), '1207 responsive stylesheet is integrated');
 assert.ok(!/(?:["']wordlab_aiKey["']|\bwordlab_aiKey)\s*:\s*["'][^"']+/.test(defaultsSource), 'factory settings contain no default AI key');
 function defaults(initial = {}, session = new Map()) {
   const data = new Map(Object.entries(initial)), reloads = [];
@@ -281,10 +285,10 @@ function worker(source, scope, cacheNames, offline = false) {
 const scope = 'https://example.test/SIA-algorithm-club-site/public/member-works/wordlab/';
 const prefix = `wordlab-${scope}-`;
 const wordlabSource = await read('public/member-works/wordlab/sw.js');
-const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', ...Array.from({ length: 10 }, (_, i) => `${prefix}v${i + 1}`)];
+const cacheNames = ['club-shell-old', 'club-runtime-old', 'unrelated-app', 'wordlab-v2', ...Array.from({ length: 11 }, (_, i) => `${prefix}v${i + 1}`)];
 const app = worker(wordlabSource, scope, cacheNames);
 await app.activate();
-assert.deepEqual(app.deleted, Array.from({ length: 9 }, (_, i) => `${prefix}v${i + 1}`), 'WordLab deletes only its own obsolete caches and retains v10');
+assert.deepEqual(app.deleted, Array.from({ length: 10 }, (_, i) => `${prefix}v${i + 1}`), 'WordLab deletes only its own obsolete caches and retains v11');
 for (const file of ['WordLab.html', 'manifest.webmanifest', 'pwa/icon-192.png', 'pwa/icon-512.png']) {
   assert.equal(await (await app.request(scope + file)).text(), 'online');
 }
@@ -977,4 +981,4 @@ for (const request of [...logs.requests, ...summaries.requests]) {
 await import('./test-wordlab-1130.mjs');
 await import('./test-wordlab-1201.mjs');
 await import('./test-wordlab-1204.mjs');
-console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v10 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries, 1129 loading/device policy/consent matrix/failure/timeout/late-response regressions, 1201 cancellation/UI and 12.4 countdown/feedback/demo regressions passed.`);
+console.log(`WordLab: links, ${scripts} inline scripts compiled, 1269-word migration, default/personal AI isolation and offline requests, credential-free remote config, assets and v11 scoped cache lifecycle, portal read/cache/migration/save, 1128 role switching/course moves/AI imports, admin summaries, 1129 loading/device policy/consent matrix/failure/timeout/late-response regressions, 1201 cancellation/UI and 12.4 countdown/feedback/demo regressions passed.`);

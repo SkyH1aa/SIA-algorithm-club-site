@@ -143,7 +143,7 @@ function harness(options = {}) {
   });
   const outsideLink = nav.append(new Element('a', { href: 'https://example.test/' }));
   const groups = [
-    { name: 'views', states: ['overview', 'light', 'compact-dark', 'compact-light'] },
+    { name: 'views', states: ['simple', 'light-trail', 'overview', 'light', 'compact-dark', 'compact-light'] },
     { name: 'flow', states: ['plan', 'work', 'review'] },
     { name: 'code', states: ['context', 'diff', 'restore'] },
     { name: 'docs', states: ['read', 'compose', 'export'] }
