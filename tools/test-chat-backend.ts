@@ -27,7 +27,7 @@ type Row = Record<string, unknown>;
 const originalFetch = globalThis.fetch;
 const originalDns = Deno.resolveDns;
 const encoder = new TextEncoder();
-const providerBase = { id: PID, name: 'mock', label: 'Local Provider', base_url: 'https://provider.example.com/v1', api_protocol: 'auto' as const, secret_name: 'CHAT_KEY_MOCK', auth_header: 'authorization', enabled: true };
+const providerBase = { id: PID, name: 'mock', label: 'Local Provider', base_url: 'https://provider.example.com/v1', api_protocol: 'auto' as const, image_protocol: 'auto' as const, secret_name: 'CHAT_KEY_MOCK', auth_header: 'authorization', enabled: true };
 const modelBase = { id: MID, provider_id: PID, model_key: 'local-model', display_name: 'Local Model', introduction: 'A local test model.', context_window: 1000000, max_output_tokens: 1000, default_max_output_tokens: 100, reasoning_efforts: ['low', 'high'], default_reasoning_effort: 'low', supports_images: true, supports_pdf: true, preserve_reasoning: true, enabled: true, visibility: 'all' as const };
 const ASSIGNED_MID = '44444444-4444-4444-8444-444444444444';
 const CUSTOM_ID = '55555555-5555-4555-8555-555555555555';
@@ -202,6 +202,18 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
     const filter = url.searchParams.get(key);
     const name = filter?.startsWith('eq.') ? filter.slice(3) : undefined;
     return json(name === undefined ? allRows : allRows.filter(row => row[key] === name));
+  }
+  if (url.origin === 'https://provider.example.com' && url.pathname.endsWith('/models')) {
+    assert.equal(init.method, 'GET'); assert.equal(init.redirect, 'error');
+    const headers = new Headers(init.headers);
+    if (provider.auth_header === 'x-api-key') {
+      assert.equal(headers.get('x-api-key'), 'local-provider-secret');
+      assert.equal(headers.get('authorization'), null);
+    } else {
+      assert.equal(headers.get('authorization'), 'Bearer local-provider-secret');
+      assert.equal(headers.get('x-api-key'), null);
+    }
+    return json({data:[{id:'img-model',name:'Image Model'},{id:'chat-model'},{id:'img-model',name:'duplicate'},{id:'bad id'}]});
   }
   if (url.origin === 'https://provider.example.com') {
     const endpoint = chatEndpoint(String(provider.base_url), provider.api_protocol as Parameters<typeof chatEndpoint>[1]);
@@ -759,6 +771,54 @@ try {
       }
     }
     assert.equal(providerWrites.length, 0); assert.equal(upstreamBodies.length, 0);
+  });
+  await test('provider model discovery uses the selected provider secret and returns a safe projection', async () => {
+    const before = requests.length;
+    const response = await expectStatus({ action: 'admin_provider_models', provider_id: PID }, 200);
+    assert.deepEqual(await response.json(), {
+      provider_id: PID,
+      models: [
+        { id: 'img-model', name: 'Image Model' },
+        { id: 'chat-model', name: 'chat-model' }
+      ]
+    });
+    const modelRequest = requests.slice(before).find(url => url.origin === 'https://provider.example.com' && url.pathname.endsWith('/models'));
+    assert.equal(modelRequest?.href, 'https://provider.example.com/v1/models');
+    assert.equal(requests.slice(before).filter(url => url.origin === 'https://provider.example.com').length, 1);
+    assert.equal(providerWrites.length, 0);
+    assert.equal(modelWrites.length, 0);
+    assert.equal(upstreamBodies.length, 0);
+  });
+  await test('provider model discovery rejects invalid, disabled and non-admin requests before upstream', async () => {
+    await expectStatus({ action: 'admin_provider_models' }, 400);
+    await expectStatus({ action: 'admin_provider_models', provider_id: 'bad-provider-id' }, 400);
+    for (const extra of [{ base_url: 'https://evil.example/v1' }, { api_key: 'browser-supplied-key' }, { extra: true }]) {
+      await expectStatus({ action: 'admin_provider_models', provider_id: OTHER_UID, ...extra }, 400);
+    }
+    assert.equal(requests.some(url => url.origin === 'https://provider.example.com'), false);
+    admin = false;
+    await expectStatus({ action: 'admin_provider_models', provider_id: PID }, 403);
+    admin = true;
+    provider.enabled = false;
+    const disabled = await expectStatus({ action: 'admin_provider_models', provider_id: PID }, 400);
+    assert.deepEqual(await disabled.json(), { error: 'provider_unavailable' });
+    assert.equal(requests.some(url => url.origin === 'https://provider.example.com'), false);
+  });
+  await test('image protocol is independent from the provider Chat protocol', async () => {
+    provider.api_protocol = 'messages';
+    provider.image_protocol = 'images_generations';
+    model.preserve_reasoning = false;
+    const saved = await (await expectStatus({ action: 'admin_save_provider', ...provider }, 200)).json();
+    assert.equal(saved.provider.api_protocol, 'messages');
+    assert.equal(saved.provider.image_protocol, 'images_generations');
+    assert.equal(providerWrites.at(-1)!.api_protocol, 'messages');
+    assert.equal(providerWrites.at(-1)!.image_protocol, 'images_generations');
+    provider.auth_header = 'x-api-key';
+    const discovery = await expectStatus({ action: 'admin_provider_models', provider_id: PID }, 200);
+    assert.equal((await discovery.json()).models.length, 2);
+    const listed = await (await expectStatus({ action: 'admin_get' }, 200)).json();
+    assert.equal(listed.providers[0].api_protocol, 'messages');
+    assert.equal(listed.providers[0].image_protocol, 'images_generations');
   });
   await test('admin model save and invalid configuration', async () => {
     const { id: _id, ...fields } = modelBase;

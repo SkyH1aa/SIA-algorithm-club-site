@@ -17,30 +17,34 @@
   if (!zh) {
     zh = {
     harness: {
-      latestTitle: '1.3.92<br>团队与任务，<br>一目了然。',
-      latestLead: '从可配置的智能体团队，到汇总真实任务的调度面板。本次更新把协作、查看进度与日常选择放到更顺手的位置。',
-      teamTitle: '智能体团队',
-      teamBody: 'CodeAgent / WorkAgent 可配置 1–8 名团队成员与职责，由主 Agent 汇总真实子任务结果。',
-      dashboardTitle: '统一任务调度',
-      dashboardBody: '首页集中查看单 Agent、子任务与团队任务。11 种真实数据视图，支持搜索、分类、状态筛选与返回对话。',
-      themesTitle: '两仪 · 魅紫',
-      themesBody: '新增两种无动态背景的纯色主题：两仪日白夜黑；魅紫日间粉色、夜间深暗荧光紫。',
-      searchTitle: '模型搜索',
-      searchBody: '按供应商、模型名称或模型 ID 组合关键词搜索，对话中支持键盘选择。',
-      snapshotTitle: '快照可控',
-      snapshotBody: '可关闭自动完整工作区快照，需要时通过 /snapshot 或斜杠菜单手动创建。',
-      latestBoundary: 'CodeAgent、WorkAgent、ChatAgent 可在独立会话并行发送。团队成员会分别发起模型请求，可能增加 Token 用量；任务仍受权限与环境约束。',
-      latestScreenshotsNote: '以上调度看板与 Dashboard 均为本次提供的 1.3.92 实机截图。任务与用量数字仅记录截图时本机保留会话的状态，不是性能基准，也不代表附赠模型额度；下方工作站、生图与桌宠画面仍为较早版本参考。',
+      latestTitle: '1.4.00<br>目标、计划与<br>验收证据。',
+      latestLead: '目标契约把目标和计划连到可配置的验收检查。运行中修改目标或约束时保留修订记录，让检查结果与计划快照仍可追溯。',
+      goalContractTitle: '目标契约',
+      goalContractBody: '为任务定义目标、计划与自定义验收条件，让执行方向和完成标准对应起来。',
+      acceptanceTitle: '可配置验收',
+      acceptanceBody: '按需要检查命令退出码、测试结果、产物是否存在、哈希、内容或人工确认。',
+      revisionsTitle: '修订仍可追溯',
+      revisionsBody: '运行期间可调整目标与约束；重要修改留下新版本，同时保留既有验收证据。',
+      verificationTitle: '持久化验证记录',
+      verificationBody: '保存验证记录与计划快照，关联对应运行，并支持中断结算后的恢复。',
+      schemaTitle: '升级与自动更新',
+      schemaBody: '数据库迁移至 schema 13，升级前创建备份；更新器读取 GitHub Releases 最新稳定版本。',
+      latestBoundary: '验收条件按你的配置执行；哈希、内容与人工确认等检查结果会留作证据，仍应结合实际交付内容审阅。',
+      latestScreenshotsNote: '调度看板与 Dashboard 是 1.3.92 截图，不是 1.4.00 新版画面；数字反映截图时本机保留会话，不是性能基准，也不代表附赠模型额度。下方工作站、生图与桌宠画面为更早版本参考。',
       taskBoardAlt: 'Mingshen Harness 1.3.92 调度看板：任务分类、状态筛选、运行列表与工具网络',
       taskBoardCaption: '调度看板 · 真实任务列表与工具网络，查看执行记录并返回对话。',
       usageDashboardAlt: 'Mingshen Harness 1.3.92 Dashboard 用量总览：累计与区间 Token、每日趋势及输入输出明细',
       usageDashboardCaption: 'Dashboard · 用量总览、每日 Token 趋势与输入输出明细。',
-      pageTitle: 'Mingshen Harness · 本地 AI 编程与工作 Agent',
+      pageTitle: 'Mingshen Harness 1.4.00 · 目标驱动执行与验收证据',
+      metaDescription: 'Mingshen Harness 1.4.00：目标契约、可配置验收检查、可追溯的目标修订与持久化验证证据。Windows 10/11 x64。',
+      socialDescription: 'Mingshen Harness 1.4.00：定义目标与验收条件，保留目标修订、验证记录、计划快照和运行关联。Windows 10/11 x64。',
+      releaseTitle: 'V1.4.00 | 目标驱动执行、智能体团队、任务调度、验收证据和本地持久化能力',
+      previousFeaturesNote: '相较 1.3.92，本次新增目标契约与验收证据链路；智能体团队、任务调度、主题和模型搜索是已有能力，并非 1.4.00 新增。',
       navWorkspace: '工作台', navFeatures: '能力', navDownload: '下载', backChat: '返回 AI Chat',
-      heroTitle: '让目标，成为完成的工作。', heroLead: '从代码与文档，到生图与画布创作。让 CodeAgent、WorkAgent 与 ChatAgent，在同一个 Windows 工作台接住你的目标。',
+      heroTitle: '让目标，成为完成的工作。', heroLead: '在 Mingshen Harness 1.4.00 中，为任务定义目标与验收条件，让 CodeAgent、WorkAgent 与 ChatAgent 在 Windows 工作台推进工作，并保留可追溯的修订与验证证据。',
       download: '下载 Windows 版', starButton: 'GitHub · 给个 Star', platform: 'Windows 10 / 11 · x64 · 自选模型服务',
-      openScreenshot: '在新标签中查看客户端大图', screenshotAlt: 'Mingshen Harness 三栏深色界面：项目会话、Agent 对话与右侧文件、终端和计划面板', screenshotCaption: '简约与光轨，真实工作界面。', screenshotHint: '简约与光轨为本次提供的 1.3.92 实机截图；三栏与紧凑布局保留为较早版本参考。所有截图均可点击查看完整大图，模型名称仅作界面示例。',
-      trackGoal: '从目标出发', trackWork: '让协作展开', trackResult: '向完成推进', stageHint: '真实客户端 · 点击截图查看大图',
+      openScreenshot: '在新标签中查看客户端大图', screenshotAlt: 'Mingshen Harness 三栏深色界面：项目会话、Agent 对话与右侧文件、终端和计划面板', screenshotCaption: '较早版本界面参考，不是 1.4.00 截图。', screenshotHint: '简约与光轨截图来自 1.3.92，不是 1.4.00 截图；三栏与紧凑布局是更早版本参考。所有画面均可点击查看大图，模型名称仅作界面示例。',
+      trackGoal: '从目标出发', trackWork: '让协作展开', trackResult: '向完成推进', stageHint: '真实客户端旧版画面 · 点击截图查看大图',
       viewTabs: '预览简约、光轨与较早版本布局', viewSimple: '简约', viewLightTrail: '光轨', viewOverview: '三栏 · 夜间', viewLight: '三栏 · 日间', viewCompactDark: '紧凑 · 夜间', viewCompactLight: '紧凑 · 日间', enlarge: '查看大图 ↗', previewThemeNote: '只切换预览，不改变本站主题。',
       simpleAlt: 'Mingshen Harness 1.3.92 简约界面：方格背景、任务卡片与智能体团队入口', lightTrailAlt: 'Mingshen Harness 1.3.92 光轨界面：彩色流线背景、项目导航与任务输入区',
       lightAlt: 'Mingshen Harness 三栏浅色界面：暖白工作区中的会话、代码审查与执行计划', compactDarkAlt: 'Mingshen Harness 紧凑深色界面：项目侧栏、Agent 模式、模型选择与任务输入', compactLightAlt: 'Mingshen Harness 紧凑浅色界面：日间主题中的项目会话、模型选择与工作输入区',
@@ -55,7 +59,7 @@
       petTitle: '认识 Mingshen。<br>桌面上的小小陪伴。', petBody: '工作台之外，多一位桌面伙伴。Mingshen 以透明独立窗口陪在一旁，用动作回应任务与互动，也能随时隐藏，让注意力回到工作。',
       petStatusTitle: '任务有回应', petStatusBody: '36 段内置动作，配合任务状态、休息与互动，支持快捷聊天。', petControlsTitle: '陪伴有分寸', petControlsBody: '按需调整大小、透明度、动作与位置锁定，也可设置置顶、问候或暂时隐藏。',
       petAlt: '桌面体验设置与右侧的桌宠 Mingshen：显示、大小、透明度、置顶、动作与位置控制', petCaption: '右侧为真实桌宠 Mingshen，左侧为桌面体验设置。点击查看大图。', petNote: '桌宠可选开启；置顶效果取决于系统与窗口环境，不保证覆盖独占全屏或安全桌面。',
-      releaseSummary: '正式发行 1.3.92 · 智能体团队与调度面板', releaseNote: '1.3.92 发布于 2026-12-05（GitHub 标签 V1.3.9_2）。主程序与 Magpie 插件同步更新，数据库沿用 schema 12。升级前请备份本地数据并完全退出程序；安装器尚未配置代码签名证书。ZIP 内含同一安装器，并非免安装便携版。', releaseLink: '查看 1.3.92 发行说明 ↗',
+      releaseSummary: '正式发行 1.4.00 · 目标驱动执行与验收证据', releaseNote: '1.4.00 发布于 2026-12-07（GitHub 标签 v1.4.00），面向 Windows 10/11 x64。升级前请完全退出程序并备份本地数据；数据库迁移至 schema 13，支持升级前备份与中断结算恢复。自动更新器读取 GitHub Releases 最新稳定版。安装器签名状态未在发行说明中说明。', releaseAssetsLead: '1.4.00 官方下载：', releaseInstaller: 'Windows x64 安装器', releaseUpdaterZip: 'Windows x64 ZIP', releaseMagpie: 'Magpie Agent 插件 ZIP', releaseLink: '查看 1.4.00 发行说明 ↗',
       agentsTitle: '把复杂目标，<br>交给协作。', agentsBody: '在 CodeAgent / WorkAgent 主对话中按需启用智能体团队，从已有 Agent / SubAgent 配置添加 1–8 名成员，设置全队规则与成员职责。成员执行真实子任务，由主 Agent 汇总；单 Agent 与普通 SubAgent 用法仍保留。', readGuide: '阅读使用手册 ↗',
       flowPlan: '先规划', flowPlanBody: '明确目标、约束与完成标准', flowWork: '再协作', flowWorkBody: '拆分任务，按角色推进', flowReview: '看结果', flowReviewBody: '检查变更，保留你的判断', flowNote: '工作方式示意；任务执行仍受权限与环境约束。',
       chapterNav: '产品导览', chapterFlow: '协作流程', chapterCraft: '代码与文档', chapterModels: '模型与扩展',
@@ -75,7 +79,7 @@
       docsTitle: '从材料，<br>到可交付的文档。', docsBody: '读取 Office 与 PDF 附件，使用中英文 OCR 提取内容，制作 DOCX、XLSX、PPTX 和 PDF。支持 Markdown、模板、图表与 Word 原生可编辑公式。',
       modelsTitle: '模型自选。<br>工作流，也是。', modelsBody: '连接自己的供应商，在对话菜单与设置页搜索供应商、模型名称或模型 ID，支持组合关键词与对话中的键盘选择。通过 Skills、插件、MCP 和内嵌浏览器拓展工作流。', modelsNote: '模型调用与扩展可能产生各自的费用，兼容性取决于供应商与配置。', extensions: '扩展工作流',
       localTitle: '本地优先，<br>边界也要说清楚。', localBody: '会话、草稿和项目记忆默认保存在本机。模型调用、上下文压缩与记忆分析等功能，会按你的配置向对应供应商发送所需内容。', localNote: '本地优先不等于完全离线。操作审批不替代进程隔离；请按任务配置权限，并了解外部服务的数据边界。', security: '了解数据与安全边界 ↗',
-      downloadTitle: '下一件事，<br>在你的桌面上完成。', downloadBody: '安装 Windows 版，连接模型供应商，选择工作文件夹。然后，从一句目标开始。', downloadFallback: '未配置下载直链时，将前往 GitHub 仓库。', downloadReady: '下载按钮已连接最新配置的 Windows 下载地址。', setupNote: 'Windows 10 / 11 x64。需自行配置模型服务，不附赠模型订阅或 API 额度。隔离环境与外部工具按需配置。',
+      downloadTitle: '下一件事，<br>在你的桌面上完成。', downloadBody: '安装 Mingshen Harness 1.4.00 Windows 版，连接模型供应商，选择工作文件夹。从定义目标与验收条件开始。', downloadFallback: '未配置下载直链时，将前往 GitHub 仓库。', downloadReady: '下载按钮已连接最新配置的 Windows 下载地址。', setupNote: 'Windows 10 / 11 x64。需自行配置模型服务，不附赠模型订阅或 API 额度。隔离环境与外部工具按需配置。',
       starTitle: '好用的话，<br>留一颗 Star 吧。', starBody: '一个独立开发的工作台，靠一次次真实使用继续生长。你的 Star，是让下一次更新继续发生的小小动力。', starLink: '去 GitHub 支持一下 ↗'
     },
   labView: {
@@ -2583,7 +2587,7 @@ siteServiceTitle: '网站服务运行开关', siteServiceIntro: '仅超管可用
     if (en) return Promise.resolve();
     return new Promise(function (resolve) {
       var script = document.createElement('script');
-      script.src = BASE + 'i18n-dict-en.js?v=0bcd9cca';
+      script.src = BASE + 'i18n-dict-en.js?v=8aa0136e';
       script.onload = function () {
         en = window.ClubI18nDictEn || null;
         publish();

@@ -9,6 +9,8 @@ create table if not exists public.chat_providers (
   base_url text not null check (char_length(base_url) between 10 and 2048),
   api_protocol text not null default 'auto' constraint chat_providers_api_protocol_check
     check (api_protocol in ('auto', 'responses', 'messages', 'chat')),
+  image_protocol text not null default 'auto' constraint chat_providers_image_protocol_check
+    check (image_protocol in ('auto', 'images_generations')),
   secret_name text not null check (secret_name ~ '^CHAT_KEY_[A-Z0-9_]{1,80}$'),
   auth_header text not null default 'authorization' check (auth_header in ('authorization', 'x-api-key')),
   enabled boolean not null default true,
@@ -28,6 +30,12 @@ alter table public.chat_providers
 alter table public.chat_providers drop constraint if exists chat_providers_api_protocol_check;
 alter table public.chat_providers add constraint chat_providers_api_protocol_check
   check (api_protocol in ('auto', 'responses', 'messages', 'chat'));
+
+-- Image protocol is independent: one provider may serve both chat and Images API.
+alter table public.chat_providers add column if not exists image_protocol text not null default 'auto';
+alter table public.chat_providers drop constraint if exists chat_providers_image_protocol_check;
+alter table public.chat_providers add constraint chat_providers_image_protocol_check
+  check (image_protocol in ('auto', 'images_generations'));
 
 -- 删除采用墓碑而非物理删除：chat_usage 对 provider/model 是 on delete restrict，
 -- 物理删除会被历史用量挡住，也会让审计记录失去引用。墓碑行保留 id 与名称，

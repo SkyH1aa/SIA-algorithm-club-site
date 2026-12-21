@@ -7,10 +7,10 @@ import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
 const read = name => readFile(new URL(name, root), 'utf8');
-const [html, source, chat, zhSource, enSource, css, shell] = await Promise.all([
+const [html, source, chat, zhSource, enSource, css, shell, dictSource] = await Promise.all([
   'public/mingshen-harness.html', 'public/mingshen-harness.js', 'public/chat.html',
   'public/i18n-dict-zh.js', 'public/i18n-dict-en.js',
-  'public/mingshen-harness.css', 'public/club-shell.js'
+  'public/mingshen-harness.css', 'public/club-shell.js', 'public/i18n-dict.js'
 ].map(read));
 const repository = 'https://github.com/SkyH1aa/MingshenHarness';
 const fallbackKey = 'harness.downloadFallback';
@@ -21,6 +21,14 @@ vm.runInNewContext(zhSource, dictionaries, { filename: 'i18n-dict-zh.js', timeou
 vm.runInNewContext(enSource, dictionaries, { filename: 'i18n-dict-en.js', timeout: 1000 });
 const dict = { zh: dictionaries.window.ClubI18nDictZh, en: dictionaries.window.ClubI18nDictEn };
 const lookup = (lang, key) => key.split('.').reduce((value, part) => value?.[part], dict[lang]);
+// Verify the bundle actually loaded by the page, including file:// Chinese boot.
+const bundled = { window: {}, document: {
+  currentScript: { src: 'file:///C:/club/public/i18n-dict.js' },
+  head: { appendChild() {} }, createElement: () => ({})
+} };
+vm.runInNewContext(dictSource, bundled, { filename: 'i18n-dict.js', timeout: 1000 });
+assert.equal(JSON.stringify(bundled.window.ClubI18nDict.zh.harness), JSON.stringify(dict.zh.harness),
+  'bundled Harness Chinese must match the source dictionary; run build-i18n-dict.mjs');
 
 // A small, dependency-free structural reader for these static HTML fixtures.
 // Keep parent links: comparing text offsets alone cannot prove that an entry is
@@ -91,23 +99,77 @@ const latest = uniqueId('latest');
 assert.equal(latest.tag, 'section', 'release summary is a real, directly linkable section');
 assert.equal(latest.attrs['aria-labelledby'], 'latestTitle');
 assert.ok(within(uniqueId('latestTitle'), latest));
-for (const key of ['latestTitle', 'latestLead', 'teamTitle', 'teamBody', 'dashboardTitle', 'dashboardBody',
-  'themesTitle', 'themesBody', 'searchTitle', 'searchBody', 'snapshotTitle', 'snapshotBody', 'latestBoundary',
-  'taskBoardCaption', 'usageDashboardCaption', 'latestScreenshotsNote']) {
+for (const key of ['latestTitle', 'latestLead', 'goalContractTitle', 'goalContractBody', 'acceptanceTitle', 'acceptanceBody',
+  'revisionsTitle', 'revisionsBody', 'verificationTitle', 'verificationBody', 'schemaTitle', 'schemaBody', 'latestBoundary',
+  'releaseTitle', 'previousFeaturesNote', 'taskBoardCaption', 'usageDashboardCaption', 'latestScreenshotsNote']) {
   const nodes = pageNodes.filter(node => within(node, latest) && node.attrs['data-i18n'] === 'harness.' + key);
-  assert.equal(nodes.length, 1, '1.3.92: visible bilingual release field ' + key);
+  assert.equal(nodes.length, 1, '1.4.00: visible bilingual release field ' + key);
   assert.ok(nodes[0].text.trim(), key + ': readable without JavaScript');
   for (const lang of ['zh', 'en']) assert.ok(lookup(lang, 'harness.' + key)?.trim(), lang + ': ' + key);
 }
 const releaseLinks = pageNodes.filter(node => node.attrs['data-i18n'] === 'harness.releaseLink');
 assert.equal(releaseLinks.length, 2, 'update summary and download area both link to the release');
-for (const node of releaseLinks) assert.equal(node.attrs.href, repository + '/releases/tag/V1.3.9_2');
+for (const node of releaseLinks) assert.equal(node.attrs.href, repository + '/releases/tag/v1.4.00');
 assert.equal(pageNodes.find(node => node.attrs['data-i18n'] === 'harness.releaseSummary').attrs.href, '#latest');
 for (const lang of ['zh', 'en']) {
-  assert.match(lookup(lang, 'harness.releaseSummary'), /1\.3\.92/);
-  assert.match(lookup(lang, 'harness.releaseNote'), /2026-12-05.*V1\.3\.9_2/);
-  assert.match(lookup(lang, 'harness.screenshotHint'), lang === 'zh' ? /简约与光轨.*1\.3\.92.*三栏与紧凑.*较早版本/ : /Simple and Light Trail.*1\.3\.92.*Three-column and compact.*earlier-version/);
-  assert.match(lookup(lang, 'harness.latestScreenshotsNote'), lang === 'zh' ? /调度看板与 Dashboard.*1\.3\.92.*不是性能基准.*较早版本/ : /task board and Dashboard.*1\.3\.92.*not performance benchmarks.*earlier versions/);
+  assert.match(lookup(lang, 'harness.releaseSummary'), /1\.4\.00/);
+  assert.match(lookup(lang, 'harness.releaseNote'), /2026-12-07.*v1\.4\.00/);
+  assert.match(lookup(lang, 'harness.releaseNote'), /Windows 10\/11 x64.*schema 13/i);
+  assert.match(lookup(lang, 'harness.releaseNote'), lang === 'zh' ? /GitHub Releases 最新稳定版/ : /latest stable GitHub Releases/);
+  assert.match(lookup(lang, 'harness.releaseNote'), /fully quit|完全退出/i);
+  assert.match(lookup(lang, 'harness.releaseNote'), /backup|备份/i);
+  assert.match(lookup(lang, 'harness.releaseNote'), /signing status|签名状态/i);
+  assert.match(lookup(lang, 'harness.screenshotHint'), lang === 'zh' ? /1\.3\.92.*不是 1\.4\.00.*更早版本/ : /1\.3\.92.*not 1\.4\.00.*earlier versions/);
+  assert.match(lookup(lang, 'harness.latestScreenshotsNote'), lang === 'zh' ? /1\.3\.92.*不是 1\.4\.00.*不是性能基准/ : /1\.3\.92.*not 1\.4\.00.*not performance benchmarks/);
+}
+const releaseAssetUrls = [
+  repository + '/releases/download/v1.4.00/MingshenHarness-1.4.00-x64.exe',
+  repository + '/releases/download/v1.4.00/MingshenHarness-1.4.00-x64.zip',
+  repository + '/releases/download/v1.4.00/MingshenHarness-Magpie-Agent-1.4.00.zip'
+];
+const releaseAssetLinks = pageNodes.filter(node => releaseAssetUrls.includes(node.attrs.href));
+assert.deepEqual(releaseAssetLinks.map(node => node.attrs.href), releaseAssetUrls, 'all three verified 1.4.00 release assets link directly');
+for (const node of releaseAssetLinks) safeNewTab(node, '1.4.00 release asset');
+assert.equal(releaseAssetLinks[1].attrs['data-i18n'], 'harness.releaseUpdaterZip');
+for (const lang of ['zh', 'en']) {
+  assert.match(lookup(lang, 'harness.releaseInstaller'), /x64/);
+  assert.match(lookup(lang, 'harness.releaseUpdaterZip'), /x64 ZIP/);
+  assert.match(lookup(lang, 'harness.releaseMagpie'), /Magpie Agent.*ZIP/);
+}
+assert.equal(lookup('zh', 'harness.releaseTitle'), 'V1.4.00 | 目标驱动执行、智能体团队、任务调度、验收证据和本地持久化能力');
+assert.match(lookup('zh', 'harness.releaseTitle'), /^V1\.4\.00 \| .*目标驱动执行.*智能体团队.*任务调度.*验收证据.*本地持久化能力$/);
+assert.match(lookup('en', 'harness.releaseTitle'), /^V1\.4\.00 \| .*goal-driven execution.*agent teams.*task scheduling.*acceptance evidence.*local persistence$/i);
+assert.doesNotMatch(html, /\/releases\/(?:tag|download)\/(?:V1\.4\.00|V1\.3\.9_2|v?1\.3\.92)/,
+  'use lowercase v1.4.00 for release and asset URLs; old versions remain screenshot labels only');
+for (const name of ['description', 'og:title', 'og:description', 'twitter:title', 'twitter:description']) {
+  const meta = pageNodes.find(node => node.tag === 'meta' && (node.attrs.name === name || node.attrs.property === name));
+  assert.ok(meta, name + ': versioned SEO/social metadata exists');
+  assert.match(meta.attrs.content, /1\.4\.00/, name + ': latest release fact');
+  const key = name.endsWith('title') ? 'pageTitle' : name === 'description' ? 'metaDescription' : 'socialDescription';
+  assert.equal(meta.attrs['data-i18n-attr'], 'content:harness.' + key, name + ': translate metadata on language changes');
+  assert.equal(meta.attrs.content, lookup('zh', 'harness.' + key), name + ': readable Chinese before i18n boot');
+  for (const lang of ['zh', 'en']) assert.match(lookup(lang, 'harness.' + key), /1\.4\.00/);
+}
+assert.equal(pageNodes.find(node => node.tag === 'title').text, lookup('zh', 'harness.pageTitle'),
+  'static title must identify the current release without JavaScript');
+for (const key of ['heroLead', 'downloadBody', 'releaseSummary', 'releaseTitle']) {
+  const node = pageNodes.find(node => node.attrs['data-i18n'] === 'harness.' + key);
+  assert.ok(node, key + ': visible release copy');
+  assert.equal(node.text, lookup('zh', 'harness.' + key), key + ': static and translated Chinese agree');
+  for (const lang of ['zh', 'en']) assert.match(lookup(lang, 'harness.' + key), /1\.4\.00/);
+}
+for (const lang of ['zh', 'en']) {
+  const translated = key => lookup(lang, 'harness.' + key);
+  const checks = lang === 'zh'
+    ? [/命令退出码/, /测试结果/, /产物/, /哈希/, /内容/, /人工确认/]
+    : [/command exit codes/, /test results/, /artifact/, /hashes/, /content/, /manual approval/];
+  for (const check of checks) assert.match(translated('acceptanceBody'), check, lang + ': all six acceptance checks');
+  assert.match(translated('revisionsBody'), lang === 'zh' ? /运行期间.*修.*保留.*证据/ : /during a run.*revision.*preserving.*evidence/);
+  assert.match(translated('verificationBody'), lang === 'zh' ? /验证记录.*计划快照.*运行.*恢复/ : /verification records.*plan snapshots.*runs.*recover/);
+  assert.match(translated('schemaBody'), lang === 'zh' ? /schema 13.*升级前.*备份.*最新稳定/ : /schema 13.*pre-upgrade backup.*latest stable/);
+  assert.match(translated('previousFeaturesNote'), lang === 'zh'
+    ? /1\.3\.92.*智能体团队.*任务调度.*主题.*模型搜索.*并非 1\.4\.00 新增/
+    : /1\.3\.92.*Agent teams.*task scheduling.*themes.*model search.*not new in 1\.4\.00/);
 }
 const tablists = pageNodes.filter(node => has(node, 'data-club-tabs'));
 assert.equal(tablists.length, 4, 'screenshots, flow, code and docs each use the shared shell');
@@ -277,7 +339,7 @@ for (const { id, src, caption, alt } of showcaseSections) {
   }
   if (caption) {
     assert.equal(section.tag, 'figure', id + ': semantic screenshot figure');
-    assert.ok(within(section, latest), id + ': new screenshot belongs to the 1.3.92 summary');
+    assert.ok(within(section, latest), id + ': older screenshot stays in the release summary with its provenance note');
     assert.ok(pageNodes.some(node => node.tag === 'figcaption' && within(node, section) &&
       pageNodes.some(child => within(child, node) && child.attrs['data-i18n'] === 'harness.' + caption)), id + ': translated caption');
     const enlarge = pageNodes.filter(node => within(node, section) && hasClass(node, 'harness-enlarge'));

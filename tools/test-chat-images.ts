@@ -32,6 +32,14 @@ try {
     return new Response(JSON.stringify({output:[{type:'image_generation_call',result:png}]}),{status:200});
   };
   const plain = await imageInput({prompt:'x',options:{size:'auto',quality:'auto',background:'auto'},references:[]},imageConfig({api:'responses',request_format:'responses'}));
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/images/generations')) { const body=JSON.parse(String(init?.body)); assert.equal(body.response_format,'b64_json'); return new Response(JSON.stringify({created:1,data:[{}, {b64_json:png}]})); }
+    called=String(url); assert.equal(init?.redirect,'error'); return new Response(JSON.stringify({output:[{type:'image_generation_call',result:png}]}));
+  };
+  const imagesConfig=imageConfig({response_format:'b64_json'});
+  const imagesInput=await imageInput({prompt:'x',options:{size:'auto',quality:'auto',background:'auto'},references:[]},imagesConfig);
+  const imagesResult=await generateImage({config:imagesConfig,baseUrl:'https://api.example/v1',modelKey:'demo',input:imagesInput,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x=>x});
+  assert.equal(imagesResult.mime,'image/png');
   const result = await generateImage({config:imageConfig({api:'responses',request_format:'responses'}),baseUrl:'https://api.example/v1/response',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x => x});
   assert.equal(called,'https://api.example/v1/response');
   assert.equal(result.mime,'image/png');
@@ -57,19 +65,18 @@ try {
   await generateImage({config:imageConfig({api:'chat',request_format:'chat'}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x => x});
   let mediaFetched = false;
   globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith('https://8.8.8.8/')) { mediaFetched=true; assert.equal(String(url),'https://8.8.8.8/image.png?signature=1'); assert.equal(new Headers(init?.headers).has('authorization'),false); assert.equal(init?.redirect,'error'); return new Response(new Uint8Array(decodeImageBase64(png,10000).bytes)); }
-    return new Response(JSON.stringify({data:[{url:'https://8.8.8.8/image.png?signature=1'}]}));
+    if (String(url).startsWith('https://cdn.example.com/')) { mediaFetched=true; assert.equal(String(url),'https://cdn.example.com/image.png?signature=1'); assert.equal(new Headers(init?.headers).has('authorization'),false); assert.equal(init?.redirect,'error'); return new Response(new Uint8Array(decodeImageBase64(png,10000).bytes)); }
+    return new Response(JSON.stringify({created:1,data:[{}, {url:'https://cdn.example.com/image.png?signature=1'}]}));
   };
-  await generateImage({config:imageConfig({media_hosts:['8.8.8.8']}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers({authorization:'Bearer secret'}),signal:new AbortController().signal,validateUrl:async x => x});
-  assert(mediaFetched);
+  const urlConfig=imageConfig({response_format:'url',media_hosts:['cdn.example.com']});
+  await generateImage({config:urlConfig,baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers({authorization:'Bearer secret'}),signal:new AbortController().signal,validateUrl:async x => x});
+  assert(mediaFetched,'a whitelisted HTTPS hostname is fetched and normalized');
   mediaFetched = false;
   globalThis.fetch = async url => {
-    if (String(url).startsWith('https://cdn.example.com/')) { mediaFetched = true; throw new Error('hostname must not be fetched'); }
-    return new Response(JSON.stringify({data:[{url:'https://cdn.example.com/image.png?signature=1'}]}));
+    if (String(url).startsWith('https://evil.example/')) throw new Error('unallowlisted media must not be fetched');
+    return new Response(JSON.stringify({data:[{url:'https://evil.example/image.png'}]}));
   };
   await assert.rejects(() => generateImage({config:imageConfig({media_hosts:['cdn.example.com']}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x => x}), /image_media_url/);
   assert.equal(mediaFetched,false);
-  globalThis.fetch = async () => new Response(JSON.stringify({data:[{url:'https://evil.example/image.png'}]}));
-  await assert.rejects(() => generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x => x}), /image_media_url/);
 } finally { globalThis.fetch = realFetch; }
 console.log('PASS image configuration, input, fingerprints, media and upstream adapters');

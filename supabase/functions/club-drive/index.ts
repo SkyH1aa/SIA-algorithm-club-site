@@ -10,7 +10,7 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 // 附件二进制按哈希单独存放，避免每轮回复重复上传历史附件。
 const CHAT_ARCHIVE_MAX_BYTES = 24 * 1024 * 1024;
 const CHAT_ATTACHMENT_MAX_BYTES = 6 * 1024 * 1024;
-const CHAT_ARCHIVE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt', 'md', 'csv', 'js', 'ts', 'jsx', 'tsx', 'py', 'json', 'html', 'css', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'sql', 'yaml', 'yml', 'xml', 'sh', 'log']);
+const CHAT_ARCHIVE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt', 'md', 'csv', 'js', 'ts', 'jsx', 'tsx', 'py', 'json', 'html', 'css', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'sql', 'yaml', 'yml', 'xml', 'sh', 'log', 'docx', 'pptx', 'xlsx']);
 // 仅迁移兜底：club_super_admins 表为空时，临时放行初始超管邮箱。
 const BOOTSTRAP_SUPER_ADMIN_EMAILS = new Set([
   'haimingadmin@club.local',

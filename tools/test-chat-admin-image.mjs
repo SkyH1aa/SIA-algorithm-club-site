@@ -20,6 +20,7 @@ const execute = code => vm.runInContext(code, context);
 execute('fillImageConfig(null)');
 const defaults = JSON.parse(JSON.stringify(execute('imageConfigInput()')));
 assert.equal(defaults.api, 'images');
+assert.equal(defaults.response_format, 'b64_json');
 assert.deepEqual(defaults.sizes, ['auto', '1024x1024', '1024x1536', '1536x1024']);
 assert.equal(defaults.max_pixels, 16777216);
 assert.equal(defaults.max_batch, 10);
@@ -33,6 +34,7 @@ nodes.get('imageEndpoint').value = 'https://api.example.com/v1/response';
 nodes.get('imageFieldMap').value = '{"prompt":"text"}';
 const config = JSON.parse(JSON.stringify(execute('imageConfigInput()')));
 assert.equal(config.endpoint, 'https://api.example.com/v1/response');
+assert.equal(config.response_format, 'b64_json');
 assert.deepEqual(config.field_map, {prompt: 'text'});
 execute('previewImageEndpoint()');
 assert.equal(nodes.get('imageEndpointPreview').textContent, config.endpoint);
@@ -42,7 +44,7 @@ const endpoints = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '-
 assert.deepEqual(endpoints, [config.endpoint, config.endpoint], 'Custom endpoint and Responses base both retain the singular path');
 const invalidConfigs = [
   {...defaults, max_batch: 0}, {...defaults, max_batch: 11}, {...defaults, max_dimension: 4097}, {...defaults, max_pixels: 16777217},
-  {...defaults, qualities: ['auto', 'auto']}, {...defaults, sizes: ['bad size']}, {...defaults, media_hosts: ['Bad.example']},
+  {...defaults, qualities: ['auto', 'auto']}, {...defaults, sizes: ['bad size']}, {...defaults, media_hosts: ['Bad.example']}, {...defaults, response_format: 'image/png'},
   {...defaults, api: 'responses'}, {...defaults, api: 'custom', endpoint: ''}, {...defaults, endpoint: '/v1/response'},
   {...defaults, field_map: {prompt: 'text'}}, {...config, field_map: {unknown: 'text'}},
   {...config, field_map: {prompt: 'text', size: 'text'}}, {...config, fixed_parameters: {model: 'override'}}, {...config, fixed_parameters: {prompt: 'override'}}, {...config, fixed_parameters: {input: 'override'}},

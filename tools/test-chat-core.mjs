@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {deflateRawSync} from 'node:zlib';
 import * as core from '../public/chat-core.js';
 import {buildContext, createSSEParser, continuation, readResponses} from '../public/chat-core.js';
 
@@ -62,7 +63,47 @@ assert.equal(kept.length, 2);
 assert.equal(kept[0].encrypted_content, 'opaque');
 assert.equal(kept[1].content[0].text, 'answer');
 assert.equal(continuation(output,false).length,1);
-console.log('Chat core: fragmented UTF-8/CRLF, multiline data, terminal states, EOF, context and continuation checks passed.');
+function officeZip(files) {
+  const crc32 = bytes => { let crc = 0xffffffff; for (const byte of bytes) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1; } return (crc ^ 0xffffffff) >>> 0; };
+  const local = [], central = [];
+  let offset = 0;
+  for (const [name, source] of files) {
+    const filename = Buffer.from(name), raw = Buffer.from(source), packed = deflateRawSync(raw), crc = crc32(raw);
+    const header = Buffer.alloc(30); header.writeUInt32LE(0x04034b50,0); header.writeUInt16LE(20,4); header.writeUInt16LE(8,8); header.writeUInt32LE(crc,14); header.writeUInt32LE(packed.length,18); header.writeUInt32LE(raw.length,22); header.writeUInt16LE(filename.length,26);
+    local.push(header,filename,packed);
+    const record = Buffer.alloc(46); record.writeUInt32LE(0x02014b50,0); record.writeUInt16LE(20,4); record.writeUInt16LE(20,6); record.writeUInt16LE(8,10); record.writeUInt32LE(crc,16); record.writeUInt32LE(packed.length,20); record.writeUInt32LE(raw.length,24); record.writeUInt16LE(filename.length,28); record.writeUInt32LE(offset,42);
+    central.push(record,filename); offset += header.length + filename.length + packed.length;
+  }
+  const centralBytes = Buffer.concat(central), end = Buffer.alloc(22), count = files.length;
+  end.writeUInt32LE(0x06054b50,0); end.writeUInt16LE(count,8); end.writeUInt16LE(count,10); end.writeUInt32LE(centralBytes.length,12); end.writeUInt32LE(offset,16);
+  return new Blob([Buffer.concat([...local,centralBytes,end])]);
+}
+const demoWord = await officeZip([['word/document.xml','<w:document xmlns:w="word"><w:body><w:p><w:r><w:t>标题 &amp; 内容</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p></w:body></w:document>']]);
+demoWord.name = '课程资料.docx';
+const extractedWord = await core.extractOfficeText(demoWord);
+assert.equal(extractedWord,'标题 & 内容\n第二段','DOCX paragraphs and XML entities extract as text');
+const demoSlides = await officeZip([
+  ['ppt/presentation.xml','<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId r:id="rId1"/><p:sldId r:id="rId2"/></p:sldIdLst></p:presentation>'],
+  ['ppt/_rels/presentation.xml.rels','<Relationships><Relationship Id="rId1" Target="slides/slide7.xml"/><Relationship Id="rId2" Target="slides/slide3.xml"/></Relationships>'],
+  ['ppt/slides/slide7.xml','<p:sld><a:p><a:r><a:t>第一张</a:t></a:r></a:p></p:sld>'],
+  ['ppt/slides/slide3.xml','<p:sld><a:p><a:r><a:t>第二张</a:t></a:r></a:p></p:sld>']
+]);
+demoSlides.name = '演示.pptx';
+assert.equal(await core.extractOfficeText(demoSlides),'[Slide 1]\n第一张\n\n[Slide 2]\n第二张','PPTX follows presentation order and labels slides');
+const demoBook = await officeZip([
+  ['xl/workbook.xml','<workbook xmlns:r="r"><sheets><sheet name="成绩" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+  ['xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="rId1" Target="worksheets/sheet2.xml"/></Relationships>'],
+  ['xl/sharedStrings.xml','<sst><si><t>姓名</t></si><si><t>分数</t></si><si><t>阿青</t></si></sst>'],
+  ['xl/worksheets/sheet2.xml','<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c t="s"><v>2</v></c><c><v>98</v></c></row></sheetData></worksheet>']
+]);
+demoBook.name = '成绩.xlsx';
+assert.equal(await core.extractOfficeText(demoBook),'[成绩]\n姓名\t分数\n阿青\t98','XLSX retains sheet names, rows and columns');
+await assert.rejects(core.extractOfficeText({name:'old.doc',size:1,arrayBuffer:async()=>new ArrayBuffer(1)}), /office/);
+await assert.rejects(core.extractOfficeText({name:'oversized.xlsx',size:5*1024*1024+1,arrayBuffer:async()=>new ArrayBuffer(0)}), /office/);
+await assert.rejects(core.extractOfficeText({name:'bad.docx',size:8,arrayBuffer:async()=>new Uint8Array([0,1,2,3,4,5,6,7]).buffer}), /office/);
+assert.equal(core.archiveExtension('grades.xlsx','text',true),'xlsx','Office originals keep their extension in archive metadata');
+assert.equal(core.archiveExtension('slides.pptx','text',true),'pptx','PowerPoint originals keep their extension in archive metadata');
+console.log('Chat core: fragmented UTF-8/CRLF, terminal states, EOF, context, continuation and bounded local DOCX/PPTX/XLSX extraction checks passed.');
 
 // Run the actual UI module in a small DOM/auth/storage harness to control async races.
 const chatSource = (await readFile(new URL('../public/chat.js', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '').replaceAll('import.meta.url', JSON.stringify(new URL('../public/chat.js', import.meta.url).href));

@@ -28,8 +28,8 @@ globalThis.fetch = async (url,init) => {
     return response({allowed:true,quota});
   }
   if(path==='/functions/v1/club-drive') { abortOnArchive?.abort(); return response({ok:!archiveFail},archiveFail?503:200); }
-  if(u.hostname==='api.example.com') return response({data:[mediaUrl ? {url:mediaUrl} : {b64_json:png}]});
-  if(u.hostname==='8.8.8.8') return new Response(Uint8Array.from(atob(png),c=>c.charCodeAt(0)));
+  if(u.hostname==='api.example.com') return response({created:Date.now(),data:[{}, mediaUrl ? {url:mediaUrl} : {b64_json:png}]});
+  if(['cdn.example.com','8.8.8.8'].includes(u.hostname)) return new Response(Uint8Array.from(atob(png),c=>c.charCodeAt(0)),{headers:{'content-type':'image/png'}});
   throw new Error(`unexpected ${u}`);
 };
 const request=async (body:unknown, signal?:AbortSignal) => handler(new Request('http://localhost/chat',{method:'POST',headers:{authorization:'Bearer member','content-type':'application/json'},body:JSON.stringify(body),signal}));
@@ -56,13 +56,13 @@ try {
   response=await request({action:'image_generate',...payload,slot:0}); value=await response.json(); assert.equal(response.status,200); assert.equal(value.archive.ok,false); assert.equal(value.status,'uncertain'); assert(value.image.b64_json);
   assert.equal((await request({action:'image_generate',...payload,slot:0,fingerprint:'fake'})).status,400);
   finishFail=false; archiveFail=false; claimed=false;
-  model.image_config={media_hosts:['cdn.example.com','127.0.0.1','8.8.8.8']};
+  model.image_config={response_format:'url',media_hosts:['cdn.example.com','127.0.0.1','8.8.8.8']};
   mediaUrl='https://cdn.example.com/image.png?signature=1';
-  response=await request({action:'image_generate',...payload,slot:0}); assert.equal(response.status,502);
-  assert(!calls.includes('/image.png'));
+  response=await request({action:'image_generate',...payload,slot:0}); value=await response.json(); assert.equal(response.status,200); assert.equal(value.image.mime,'image/png');
   claimed=false; mediaUrl='https://127.0.0.1/image.png';
+  const mediaFetchesBeforeBlockedUrl=calls.filter(path=>path==='/image.png').length;
   response=await request({action:'image_generate',...payload,slot:0}); assert.equal(response.status,502);
-  assert(!calls.includes('/image.png'));
+  assert.equal(calls.filter(path=>path==='/image.png').length,mediaFetchesBeforeBlockedUrl,'a blocked private URL must not trigger a media fetch');
   claimed=false; mediaUrl='https://8.8.8.8/image.png?signature=1';
   response=await request({action:'image_generate',...payload,slot:0}); value=await response.json();
   assert.equal(response.status,200); assert.equal(value.image.mime,'image/png');

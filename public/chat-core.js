@@ -1,8 +1,195 @@
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 4;
+export const MAX_OFFICE_TEXT_CHARS = 1000000;
+const MAX_OFFICE_UNPACKED_BYTES = 20 * 1024 * 1024;
+const MAX_OFFICE_MEMBER_BYTES = 8 * 1024 * 1024;
 const IMAGE_TOKEN_ESTIMATE = {low:1024,auto:4096,high:8192};
 const PDF_TOKEN_ESTIMATE = 8192;
+const OFFICE_FILE_EXTENSIONS = new Set(['docx','pptx','xlsx']);
+const ZIP_EOCD_SIGNATURE = 0x06054b50;
+const ZIP_CENTRAL_SIGNATURE = 0x02014b50;
+const ZIP_LOCAL_SIGNATURE = 0x04034b50;
+const ZIP_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = ZIP_CRC_TABLE[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function officeXmlText(xml) {
+  if (typeof xml !== 'string' || xml.length > MAX_OFFICE_MEMBER_BYTES || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw new Error('office');
+  return xml
+    .replace(/<w:tab\b[^>]*\/?\s*>/gi, '\t')
+    .replace(/<a:br\b[^>]*\/?\s*>/gi, '\n')
+    .replace(/<w:br\b[^>]*\/?\s*>/gi, '\n')
+    .replace(/<\/w:p\s*>/gi, '\n')
+    .replace(/<\/a:p\s*>/gi, '\n')
+    .replace(/<\/row\s*>/gi, '\n')
+    .replace(/<\/c\s*>/gi, '\t')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, token) => {
+      if (token === 'amp') return '&';
+      if (token === 'lt') return '<';
+      if (token === 'gt') return '>';
+      if (token === 'quot') return '"';
+      if (token === 'apos') return "'";
+      const value = token[1]?.toLowerCase() === 'x' ? Number.parseInt(token.slice(2), 16) : Number.parseInt(token.slice(1), 10);
+      return Number.isInteger(value) && value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '�';
+    })
+    .replace(/\t{2,}/g, '\t')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+}
+
+function xmlAttribute(tag, name) {
+  for (const match of tag.matchAll(/([A-Za-z0-9_:.-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+    if (match[1] === name) return match[2] ?? match[3] ?? '';
+  }
+  return '';
+}
+
+async function inflateOfficeMember(compressed, expectedSize) {
+  if (typeof DecompressionStream !== 'function') throw new Error('office');
+  const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > expectedSize || total > MAX_OFFICE_MEMBER_BYTES) { await reader.cancel(); throw new Error('office'); }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch { /* reader may already be closed */ }
+    throw new Error('office');
+  }
+  if (total !== expectedSize) throw new Error('office');
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+  return output;
+}
+
+function zipEndOffset(view) {
+  const start = Math.max(0, view.byteLength - 65557);
+  for (let offset = view.byteLength - 22; offset >= start; offset--) {
+    if (view.getUint32(offset, true) !== ZIP_EOCD_SIGNATURE) continue;
+    const commentLength = view.getUint16(offset + 20, true);
+    if (offset + 22 + commentLength === view.byteLength) return offset;
+  }
+  throw new Error('office');
+}
+
+export async function extractOfficeText(file) {
+  const name = String(file?.name || '');
+  const ext = name.split('.').pop().toLowerCase();
+  if (!OFFICE_FILE_EXTENSIONS.has(ext) || !file?.size || file.size > MAX_FILE_BYTES || typeof file.arrayBuffer !== 'function') throw new Error('office');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength !== file.size || bytes.byteLength < 22) throw new Error('office');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = zipEndOffset(view);
+  if (view.getUint16(end + 4, true) !== 0 || view.getUint16(end + 6, true) !== 0 || view.getUint16(end + 8, true) !== view.getUint16(end + 10, true)) throw new Error('office');
+  const count = view.getUint16(end + 10, true), centralSize = view.getUint32(end + 12, true), centralOffset = view.getUint32(end + 16, true);
+  if (!count || count > 1000 || centralOffset + centralSize !== end || end + 22 + view.getUint16(end + 20, true) !== bytes.byteLength) throw new Error('office');
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  const members = new Map();
+  let cursor = centralOffset, totalSize = 0;
+  for (let index = 0; index < count; index++) {
+    if (cursor + 46 > end || view.getUint32(cursor, true) !== ZIP_CENTRAL_SIGNATURE) throw new Error('office');
+    const flags = view.getUint16(cursor + 8, true), method = view.getUint16(cursor + 10, true);
+    const crc = view.getUint32(cursor + 16, true), compressedSize = view.getUint32(cursor + 20, true), size = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true), extraLength = view.getUint16(cursor + 30, true), commentLength = view.getUint16(cursor + 32, true), localOffset = view.getUint32(cursor + 42, true);
+    const next = cursor + 46 + nameLength + extraLength + commentLength;
+    if (next > end || flags & 1 || flags & 0x40 || ![0,8].includes(method) || size > MAX_OFFICE_MEMBER_BYTES || compressedSize > MAX_FILE_BYTES) throw new Error('office');
+    const path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)).replaceAll('\\\\','/');
+    if (path.startsWith('/') || path.split('/').some(part => part === '..' || part === '.') || path.includes('\\0')) throw new Error('office');
+    if (path.endsWith('.xml') || path.endsWith('.rels')) {
+      if (localOffset + 30 > centralOffset || view.getUint32(localOffset, true) !== ZIP_LOCAL_SIGNATURE) throw new Error('office');
+      const localNameLength = view.getUint16(localOffset + 26, true), localExtraLength = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + localNameLength + localExtraLength, dataEnd = dataStart + compressedSize;
+      if (dataEnd > centralOffset || decoder.decode(bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength)) !== path || view.getUint16(localOffset + 8, true) !== method) throw new Error('office');
+      const compressed = bytes.subarray(dataStart, dataEnd);
+      let content;
+      if (method === 0) content = compressed.slice();
+      else content = await inflateOfficeMember(compressed, size);
+      if (content.byteLength !== size || zipCrc32(content) !== crc) throw new Error('office');
+      totalSize += content.byteLength;
+      if (totalSize > MAX_OFFICE_UNPACKED_BYTES) throw new Error('office');
+      members.set(path, decoder.decode(content));
+    }
+    cursor = next;
+  }
+  if (cursor !== end) throw new Error('office');
+  const text = [];
+  if (ext === 'docx') {
+    const document = members.get('word/document.xml');
+    if (!document) throw new Error('office');
+    for (const path of ['word/document.xml','word/footnotes.xml','word/endnotes.xml','word/header1.xml','word/header2.xml','word/header3.xml','word/footer1.xml','word/footer2.xml','word/footer3.xml']) {
+      const value = members.get(path);
+      const extracted = value ? officeXmlText(value) : '';
+      if (extracted) text.push(path === 'word/document.xml' ? extracted : `[${path}]\n${extracted}`);
+    }
+  } else if (ext === 'pptx') {
+    const presentation = members.get('ppt/presentation.xml'), rels = members.get('ppt/_rels/presentation.xml.rels');
+    const targets = [];
+    if (presentation && rels) {
+      const targetById = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [xmlAttribute(tag,'Id'),xmlAttribute(tag,'Target')]));
+      const ids = [...presentation.matchAll(/<p:sldId\b[^>]*>/g)].map(([tag]) => xmlAttribute(tag,'r:id'));
+      for (const id of ids) {
+        const target = targetById.get(id);
+        if (target) targets.push('ppt/' + target.replace(/^\.\//,''));
+      }
+    }
+    if (!targets.length) targets.push(...[...members.keys()].filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path)).sort((a,b) => Number(a.match(/slide(\d+)/)?.[1]) - Number(b.match(/slide(\d+)/)?.[1])));
+    if (!targets.length) throw new Error('office');
+    for (let index = 0; index < targets.length; index++) {
+      const slide = members.get(targets[index]);
+      if (!slide) throw new Error('office');
+      const extracted = officeXmlText(slide);
+      if (extracted) text.push(`[Slide ${index + 1}]\n${extracted}`);
+    }
+  } else {
+    const shared = members.get('xl/sharedStrings.xml') || '';
+    const sharedStrings = [...shared.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(([, body]) => officeXmlText(body));
+    const workbook = members.get('xl/workbook.xml'), rels = members.get('xl/_rels/workbook.xml.rels');
+    const targets = [];
+    if (workbook && rels) {
+      const targetById = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [xmlAttribute(tag,'Id'),xmlAttribute(tag,'Target')]));
+      for (const [tag] of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+        const id = xmlAttribute(tag,'r:id'), target = targetById.get(id);
+        if (target) targets.push({name:xmlAttribute(tag,'name') || `Sheet ${targets.length + 1}`,path:'xl/' + target.replace(/^\.\//,'')});
+      }
+    }
+    if (!targets.length) targets.push(...[...members.keys()].filter(path => /^xl\/worksheets\/sheet\d+\.xml$/.test(path)).sort((a,b) => Number(a.match(/sheet(\d+)/)?.[1]) - Number(b.match(/sheet(\d+)/)?.[1])).map((path,index) => ({name:`Sheet ${index + 1}`,path})));
+    if (!targets.length) throw new Error('office');
+    for (const sheet of targets) {
+      const xml = members.get(sheet.path);
+      if (!xml) throw new Error('office');
+      const rows = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map(([, row]) => [...row.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map(([, attrs, cell]) => {
+        const type = xmlAttribute('<c ' + attrs + '>', 't'), value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(cell)?.[1] || '';
+        if (type === 's') return sharedStrings[Number(value)] || '';
+        if (type === 'inlineStr') return officeXmlText(cell);
+        return officeXmlText(value);
+      }).filter(Boolean).join('\t')).filter(Boolean);
+      if (rows.length) text.push(`[${sheet.name}]\n${rows.join('\n')}`);
+    }
+  }
+  const extracted = text.join('\n\n').trim();
+  if (!extracted || extracted.length > MAX_OFFICE_TEXT_CHARS) throw new Error('office');
+  return extracted;
+}
 
 // Accept only site HTML pages, without traversal, external URLs or script schemes.
 export function assistantSourcePath(value) {
@@ -124,7 +311,7 @@ export const CHAT_ARCHIVE_SCHEMA = 'club-ai-chat-archive/1';
 // 分片上限按「紧凑 JSON」计量；写出时用 2 空格缩进，实际字节约为 1.4~1.8 倍。
 // 3 MiB 紧凑 → 约 5 MiB 缩进，仍远低于服务端 24 MiB 的接收上限。
 export const CHAT_ARCHIVE_PART_BYTES = 3 * 1024 * 1024;
-const ARCHIVE_EXTENSIONS = new Set(['png','jpg','jpeg','webp','pdf','txt','md','csv','js','ts','jsx','tsx','py','json','html','css','c','cpp','h','java','rs','go','sql','yaml','yml','xml','sh','log']);
+const ARCHIVE_EXTENSIONS = new Set(['png','jpg','jpeg','webp','pdf','txt','md','csv','js','ts','jsx','tsx','py','json','html','css','c','cpp','h','java','rs','go','sql','yaml','yml','xml','sh','log','docx','pptx','xlsx']);
 
 function archiveBytes(value) { return new TextEncoder().encode(JSON.stringify(value)).length; }
 

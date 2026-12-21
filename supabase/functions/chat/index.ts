@@ -15,6 +15,7 @@ type Provider = {
   label: string;
   base_url: string;
   api_protocol: ChatProtocolSetting;
+  image_protocol: 'auto' | 'images_generations';
   secret_name: string;
   auth_header: 'authorization' | 'x-api-key';
   enabled: boolean;
@@ -72,7 +73,7 @@ const ACTIONS = new Set([
   'assistant_admin_get', 'assistant_admin_config_save', 'assistant_admin_document_save', 'assistant_admin_document_archive',
   'assistant_admin_publish', 'assistant_admin_rollback', 'assistant_admin_import',
   'image_catalog', 'image_begin', 'image_generate', 'image_cancel', 'image_admin_get', 'image_admin_save', 'image_admin_resolve',
-  'catalog', 'respond', 'generation_recover', 'admin_get', 'admin_save_provider', 'admin_save_model',
+  'catalog', 'respond', 'generation_recover', 'admin_get', 'admin_save_provider', 'admin_save_model', 'admin_provider_models',
   'admin_delete_provider', 'admin_delete_model',
   'admin_usage', 'admin_test', 'quota', 'admin_quota_get', 'admin_quota_save',
   'admin_user_directory', 'admin_blacklist_list', 'admin_set_blacklist',
@@ -412,7 +413,7 @@ function validateInput(input: unknown, model: Model): { input: Json[]; inputByte
 }
 
 async function providers(): Promise<Provider[]> {
-  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,secret_name,auth_header,enabled&order=name.asc');
+  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,image_protocol,secret_name,auth_header,enabled&order=name.asc');
 }
 
 async function models(): Promise<Model[]> {
@@ -490,6 +491,14 @@ async function saveProvider(payload: Json) {
   const id = payload.id == null ? undefined : payload.id;
   if (id !== undefined && !isUuid(id)) throw new HttpError('input', 400);
   let apiProtocol: ChatProtocolSetting = 'auto';
+  let imageProtocol: Provider['image_protocol'] = 'auto';
+  if (Object.prototype.hasOwnProperty.call(payload, 'image_protocol')) {
+    if (payload.image_protocol !== 'auto' && payload.image_protocol !== 'images_generations') throw new HttpError('image_protocol', 400);
+    imageProtocol = payload.image_protocol;
+  } else if (id) {
+    const existing = await restJson<Array<Pick<Provider, 'image_protocol'>>>(`chat_providers?id=eq.${encodeURIComponent(id)}&deleted_at=is.null&select=image_protocol&limit=1`);
+    imageProtocol = existing[0]?.image_protocol ?? 'auto';
+  }
   if (Object.prototype.hasOwnProperty.call(payload, 'api_protocol')) {
     if (payload.api_protocol !== 'auto' && payload.api_protocol !== 'responses' && payload.api_protocol !== 'messages' && payload.api_protocol !== 'chat') throw new HttpError('api_protocol', 400);
     apiProtocol = payload.api_protocol;
@@ -500,6 +509,7 @@ async function saveProvider(payload: Json) {
   const body = {
     ...(id ? { id } : {}),
     api_protocol: apiProtocol,
+    image_protocol: imageProtocol,
     name: text(payload.name, 80, true),
     label: text(payload.label, 120) || '',
     base_url: await publicHttpsUrl(payload.base_url),
@@ -513,7 +523,7 @@ async function saveProvider(payload: Json) {
     for (const model of attached.filter(x => (x.purpose ?? 'chat') === 'chat')) validateProtocolCapabilities(chatEndpoint(body.base_url, body.api_protocol).protocol, model, model.claude_thinking);
   }
   const rows = await restJson<Provider[]>('chat_providers?on_conflict=id', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(body) });
-  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
+  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, image_protocol: rows[0].image_protocol, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
 }
 
 async function saveModel(payload: Json) {
@@ -1024,10 +1034,50 @@ async function adminGet(request: Request) {
   await context(request, true);
   const [providerRows, modelRows] = await Promise.all([providers(), models()]);
   return {
-    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
+    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, image_protocol: x.image_protocol, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
     // version 与 chat_model_delete 的乐观并发校验一致（updated_at 毫秒）。
     models: modelRows.map(x => ({ ...x, model_id: x.model_key, version: x.updated_at ? Date.parse(x.updated_at) : 0 }))
   };
+}
+
+async function discoverProviderModels(request: Request, providerId: unknown) {
+  if (!isUuid(providerId)) throw new HttpError('input', 400);
+  await context(request, true);
+  const provider = (await providers()).find(item => item.id === providerId);
+  if (!provider || !provider.enabled) throw new HttpError('provider_unavailable', 400);
+  const base = await publicHttpsUrl(provider.base_url);
+  const url = new URL(base);
+  url.pathname = url.pathname.replace(/\/(?:responses|response|messages?|chat\/completions|images\/(?:generations|edits))$/i, '').replace(/\/+$/, '') + '/models';
+  const endpoint = await publicHttpsUrl(url.href);
+  const keyName = secretName(provider.secret_name);
+  const headers = new Headers({ accept: 'application/json' });
+  headers.set(provider.auth_header, provider.auth_header === 'authorization' ? `Bearer ${Deno.env.get(keyName)!}` : Deno.env.get(keyName)!);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(endpoint, { method: 'GET', headers, redirect: 'error', signal: controller.signal });
+    if (!response.ok) throw new HttpError('provider_models_failed', 502);
+    const bytes = await readChatBody(new Request('https://bounded.invalid/', { method: 'POST', headers: response.headers, body: response.body, signal: controller.signal, duplex: 'half' } as RequestInit), { maxBytes: 1024 * 1024, signal: controller.signal, timeoutMs: 10_000 });
+    let payload: unknown;
+    try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { throw new HttpError('provider_models_failed', 502); }
+    const rows = (payload as { data?: unknown })?.data;
+    if (!Array.isArray(rows)) throw new HttpError('provider_models_failed', 502);
+    const seen = new Set<string>();
+    const result: Array<{ id: string; name: string }> = [];
+    for (const value of rows.slice(0, 200)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const row = value as Record<string, unknown>;
+      const id = typeof row.id === 'string' ? row.id.trim() : '';
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 120) : id;
+      result.push({ id, name });
+    }
+    return json(request, { provider_id: provider.id, models: result });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(controller.signal.aborted ? 'provider_models_timeout' : 'provider_models_failed', controller.signal.aborted ? 504 : 502);
+  } finally { clearTimeout(timer); }
 }
 
 async function modelAccessAdmin(request: Request, action: string, payload: Json): Promise<Json> {
@@ -1334,7 +1384,11 @@ async function imageAction(request: Request, action: string, payload: Json): Pro
     if (!isUuid(payload.request_id)) throw new HttpError('input',400);
     if (action === 'image_cancel') return json(request, await call('chat_image_cancel', {p_user_id:ctx.user.id,p_request_id:payload.request_id}));
     const { model, provider } = await bounded(modelWithProvider(payload.model_id, true, ctx.user.id, false, 'image'));
-    const config = imageConfig(model.image_config), input = await bounded(imageInput(payload, config));
+    const config = imageConfig(model.image_config);
+    if (provider.image_protocol === 'images_generations' && config.api !== 'custom') {
+      config.api = 'images'; config.request_format = 'images';
+    }
+    const input = await bounded(imageInput(payload, config));
     const fingerprint = await bounded(imageFingerprint(model.id, input));
     if (action === 'image_begin') {
       const count = integer(payload.count,1,config.max_batch);
@@ -1405,11 +1459,11 @@ async function main(request: Request, payload: Json): Promise<Response> {
     image_generate: ['request_id','model_id','prompt','options','references','slot'], image_cancel: ['request_id'],
     image_admin_get: ['user_id','page','page_size','from','to'], image_admin_save: ['settings'],
     image_admin_resolve: ['request_id','slot','generated','note'],
-    admin_get: [], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort'],
+    admin_get: [], admin_provider_models: ['provider_id'], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort'],
     generation_recover: [],
     admin_test: ['model_id', 'prompt', 'max_output_tokens', 'reasoning_effort'],
     admin_usage: ['page', 'pageSize', 'limit', 'from', 'to'],
-    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'secret_name', 'auth_header', 'enabled'],
+    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'image_protocol', 'secret_name', 'auth_header', 'enabled'],
     admin_save_model: ['id', 'provider_id', 'model_key', 'model_id', 'display_name', 'introduction', 'context_window', 'max_output_tokens', 'default_max_output_tokens', 'reasoning_efforts', 'default_reasoning_effort', 'claude_thinking', 'supports_images', 'supports_pdf', 'preserve_reasoning', 'enabled', 'visibility', 'purpose', 'image_config'],
     admin_delete_provider: ['id'],
     admin_delete_model: ['id', 'expected_version'],
@@ -1427,6 +1481,7 @@ async function main(request: Request, payload: Json): Promise<Response> {
   if (action === 'admin_model_access_get' || action === 'admin_model_access_save') return json(request, await modelAccessAdmin(request, action, payload));
   if (action.startsWith('custom_model_')) return json(request, await customModelAdmin(request, action, payload));
   if (action === 'admin_get') return json(request, await adminGet(request));
+  if (action === 'admin_provider_models') return await discoverProviderModels(request, payload.provider_id);
   if (action === 'admin_save_provider') return json(request, { provider: await saveProviderAfterAuth(request, payload) });
   if (action === 'admin_save_model') return json(request, { model: await saveModelAfterAuth(request, payload) });
   if (action === 'admin_delete_provider') return json(request, { result: await deleteProviderAfterAuth(request, payload) });

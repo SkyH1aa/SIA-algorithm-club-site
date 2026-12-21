@@ -22,8 +22,11 @@ let assistantLoad = null, assistantLoadStatus = 'idle';
 let testOutput = {visible: false, text: ''};
 const messages = new Map();
 const API_PROTOCOLS = ['auto', 'responses', 'messages', 'chat'];
+const IMAGE_PROTOCOLS = ['auto', 'images_generations'];
 const API_PROTOCOL_LABELS = {auto: 'apiProtocolAuto', responses: 'apiProtocolResponses', messages: 'apiProtocolMessages', chat: 'apiProtocolChat'};
+const IMAGE_PROTOCOL_LABELS = {auto: 'imageProtocolAuto', images_generations: 'imageProtocolImages'};
 function providerApiProtocol(item) { return API_PROTOCOLS.includes(item?.api_protocol) ? item.api_protocol : 'auto'; }
+function providerImageProtocol(item) { return IMAGE_PROTOCOLS.includes(item?.image_protocol) ? item.image_protocol : 'auto'; }
 function resolvedProviderProtocol(item) {
   const protocol = providerApiProtocol(item);
   if (protocol !== 'auto') return protocol;
@@ -35,6 +38,12 @@ function resolvedProviderProtocol(item) {
 function modelUsesMessages(item) { return resolvedProviderProtocol(providers.find(row => row.id === item?.provider_id)) === 'messages'; }
 function refreshThinkingControls() {
   const image = $('modelPurpose').value === 'image';
+  const provider = providers.find(item => item.id === $('modelProvider').value);
+  $('imageApi').disabled = image ? Boolean(active) || !authorized : true;
+  const forcedImages = providerImageProtocol(provider) === 'images_generations';
+  if (forcedImages && image) { $('imageApi').value = 'images'; $('imageRequestFormat').value = 'images'; }
+  $('imageApi').disabled = image ? Boolean(active) || !authorized || forcedImages : true;
+  $('imageRequestFormat').disabled = image ? Boolean(active) || !authorized || forcedImages : true;
   const messages = !image && modelUsesMessages({provider_id: $('modelProvider').value});
   for (const field of document.querySelectorAll('[data-chat-field]')) {
     field.hidden = image;
@@ -193,6 +202,10 @@ async function request(run, action, body = {}, stream = false) {
 function blockedTest(error) { return error.status === 403 && error.message === 'blacklisted' && ['test', 'admin_test'].includes(error.action); }
 function errorKey(error) {
   if (error.message === 'image_config') return 'imageConfigInvalid';
+  if (error.message === 'image_protocol') return 'invalidImageProtocol';
+  if (error.message === 'provider_models_timeout') return 'providerModelsTimeout';
+  if (error.message === 'provider_models_failed') return 'providerModelsFailed';
+  if (error.message === 'provider_unavailable') return 'providerModelsUnavailable';
   if (error.message === 'assistantInput') return 'assistantInvalidInput';
   if (error.message === 'assistantFile') return 'assistantInvalidFile';
   if (error.message === 'assistant_model') return 'assistantUnavailableModel';
@@ -235,8 +248,10 @@ function renderProviderOptions() {
   for (const item of providers) $('modelProvider').add(new Option(`${first(item.label, item.name)}${item.enabled === false ? ` · ${t('disabledBadge')}` : ''}`, item.id));
   if (!providers.length) $('modelProvider').add(new Option(t('noProvider'), ''));
   if (providers.some(item => item.id === previous)) $('modelProvider').value = previous;
+  if (discoveredProviderId !== $('modelProvider').value) { discoveredModels = []; discoveredProviderId = ''; }
 }
 function modelPurpose(item) { return item?.purpose === 'image' ? 'image' : 'chat'; }
+let discoveredModels = [], discoveredProviderId = '';
 function purposeLabel(item) { return t(modelPurpose(item) === 'image' ? 'purposeImage' : 'purposeChat'); }
 function availableModels() { return models.filter(item => modelPurpose(item) === 'chat' && item.enabled !== false && providers.some(row => row.id === item.provider_id && row.enabled !== false)); }
 let testBudgetModelId = '';
@@ -271,7 +286,7 @@ function rowActions(kind, id, labelKey) {
 }
 function cells(values) { return values.map(value => `<td>${escapeHtml(value)}</td>`).join(''); }
 function renderProviders() {
-  $('providersList').innerHTML = providers.length ? table(['providerId', 'providerLabel', 'baseUrl', 'apiProtocol', 'secretName', 'authHeader', 'enabled', 'actions'], providers.map(item => `<tr>${cells([item.name, first(item.label, '-'), item.base_url, t(API_PROTOCOL_LABELS[providerApiProtocol(item)]), item.secret_name, item.auth_header || 'authorization'])}<td>${badge(item.enabled !== false)}</td><td>${rowActions('provider', item.id, 'deleteProvider')}</td></tr>`).join('')) : `<div class="chat-admin-empty">${escapeHtml(t('noProvider'))}</div>`;
+  $('providersList').innerHTML = providers.length ? table(['providerId', 'providerLabel', 'baseUrl', 'apiProtocol', 'imageProtocol', 'secretName', 'authHeader', 'enabled', 'actions'], providers.map(item => `<tr>${cells([item.name, first(item.label, '-'), item.base_url, t(API_PROTOCOL_LABELS[providerApiProtocol(item)]), t(IMAGE_PROTOCOL_LABELS[providerImageProtocol(item)]), item.secret_name, item.auth_header || 'authorization'])}<td>${badge(item.enabled !== false)}</td><td>${rowActions('provider', item.id, 'deleteProvider')}</td></tr>`).join('')) : `<div class="chat-admin-empty">${escapeHtml(t('noProvider'))}</div>`;
 }
 function renderModels() {
   const filter = $('modelPurposeFilter').value || 'all';
@@ -696,10 +711,10 @@ async function loadAdmin(run) {
     setMessage('usageMessage', error.message === 'date' ? 'invalidDates' : errorKey(error), 'error');
   }
 }
-function clearProvider() { $('providerForm').reset(); $('providerId').value = ''; $('providerApiProtocol').value = 'auto'; }
+function clearProvider() { $('providerForm').reset(); $('providerId').value = ''; $('providerApiProtocol').value = 'auto'; $('providerImageProtocol').value = 'auto'; }
 function syncDefaultOutputMax() { $('defaultOutputTokens').max = String(Math.min(131072, Math.max(1, Number($('maxOutputTokens').value) || 1))); }
-const imageDefaults = {api: 'images', request_format: 'images', endpoint: '', edit_endpoint: '', responses_tool: false, qualities: ['auto'], sizes: ['auto', '1024x1024', '1024x1536', '1536x1024'], custom_size: false, max_dimension: 4096, max_pixels: 16777216, supports_references: false, supports_transparency: false, max_batch: 10, media_hosts: [], field_map: {}, fixed_parameters: {}, result_path: ''};
-const imageFields = {api: 'imageApi', request_format: 'imageRequestFormat', endpoint: 'imageEndpoint', edit_endpoint: 'imageEditEndpoint', responses_tool: 'imageResponsesTool', qualities: 'imageQualities', sizes: 'imageSizes', custom_size: 'imageCustomSize', max_dimension: 'imageMaxDimension', max_pixels: 'imageMaxPixels', supports_references: 'imageReferences', supports_transparency: 'imageTransparency', max_batch: 'imageMaxBatch', media_hosts: 'imageMediaHosts', field_map: 'imageFieldMap', fixed_parameters: 'imageFixedParameters', result_path: 'imageResultPath'};
+const imageDefaults = {api: 'images', request_format: 'images', response_format: 'b64_json', endpoint: '', edit_endpoint: '', responses_tool: false, qualities: ['auto'], sizes: ['auto', '1024x1024', '1024x1536', '1536x1024'], custom_size: false, max_dimension: 4096, max_pixels: 16777216, supports_references: false, supports_transparency: false, max_batch: 10, media_hosts: [], field_map: {}, fixed_parameters: {}, result_path: ''};
+const imageFields = {api: 'imageApi', request_format: 'imageRequestFormat', response_format: 'imageResponseFormat', endpoint: 'imageEndpoint', edit_endpoint: 'imageEditEndpoint', responses_tool: 'imageResponsesTool', qualities: 'imageQualities', sizes: 'imageSizes', custom_size: 'imageCustomSize', max_dimension: 'imageMaxDimension', max_pixels: 'imageMaxPixels', supports_references: 'imageReferences', supports_transparency: 'imageTransparency', max_batch: 'imageMaxBatch', media_hosts: 'imageMediaHosts', field_map: 'imageFieldMap', fixed_parameters: 'imageFixedParameters', result_path: 'imageResultPath'};
 function previewImageEndpoint() { $('imageEndpointPreview').textContent = $('imageEndpoint').value || '—'; }
 function fillImageConfig(config) {
   const values = {...imageDefaults, ...(config || {})};
@@ -725,15 +740,15 @@ function imageConfigInput() {
     } else if (typeof template === 'number') result[key] = Number(node.value);
     else result[key] = node.value.trim();
   }
-  const fields = ['model', 'prompt', 'size', 'quality', 'background', 'n'];
+  const fields = ['model', 'prompt', 'size', 'quality', 'background', 'n', 'response_format'];
   const optionListValid = list => list.length > 0 && list.length <= 32 && new Set(list).size === list.length && list.every(value => /^[a-zA-Z0-9_-]{1,40}$/.test(value));
   const map = Object.entries(result.field_map), fixed = Object.entries(result.fixed_parameters);
   const requestFields = result.request_format === 'images' ? fields : result.request_format === 'responses' ? ['model', 'input', 'size', 'quality', 'background', 'tools', 'tool_choice', 'store'] : ['model', 'messages', 'size', 'quality', 'background', 'stream'];
   const effective = requestFields.map(key => result.field_map[key] || key);
-  if (!['images', 'responses', 'chat', 'custom'].includes(result.api) || !['images', 'responses', 'chat'].includes(result.request_format) || (result.api !== 'custom' && result.api !== result.request_format) || (result.api === 'custom' && !result.endpoint) || [result.endpoint, result.edit_endpoint].some(value => value.length > 2048 || (value && !value.startsWith('https://'))) || !optionListValid(result.qualities) || !optionListValid(result.sizes) || !validInteger(result.max_dimension, 1, 4096) || !validInteger(result.max_pixels, 1, 16777216) || !validInteger(result.max_batch, 1, 10) || result.media_hosts.length > 32 || result.media_hosts.some(value => !/^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(value)) || (result.result_path && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,8}$/.test(result.result_path)) || map.some(([key, value]) => !fields.includes(key) || typeof value !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(value)) || new Set(map.map(([, value]) => value)).size !== map.length || fixed.length > 16 || fixed.some(([key, value]) => !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || !['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'string' && value.length > 500) || (typeof value === 'number' && !Number.isFinite(value)) || effective.includes(key) || requestFields.includes(key) || fields.includes(key)) || new Set(effective).size !== effective.length || (result.api !== 'custom' && (map.length || fixed.length || result.result_path))) throw new Error('image_config');
+  if (!['images', 'responses', 'chat', 'custom'].includes(result.api) || !['images', 'responses', 'chat'].includes(result.request_format) || !['url', 'b64_json'].includes(result.response_format) || (result.api !== 'custom' && result.api !== result.request_format) || (result.api === 'custom' && !result.endpoint) || [result.endpoint, result.edit_endpoint].some(value => value.length > 2048 || (value && !value.startsWith('https://'))) || !optionListValid(result.qualities) || !optionListValid(result.sizes) || !validInteger(result.max_dimension, 1, 4096) || !validInteger(result.max_pixels, 1, 16777216) || !validInteger(result.max_batch, 1, 10) || result.media_hosts.length > 32 || result.media_hosts.some(value => !/^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(value)) || (result.result_path && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,8}$/.test(result.result_path)) || map.some(([key, value]) => !fields.includes(key) || typeof value !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(value)) || new Set(map.map(([, value]) => value)).size !== map.length || fixed.length > 16 || fixed.some(([key, value]) => !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || !['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'string' && value.length > 500) || (typeof value === 'number' && !Number.isFinite(value)) || effective.includes(key) || requestFields.includes(key) || fields.includes(key)) || new Set(effective).size !== effective.length || (result.api !== 'custom' && (map.length || fixed.length || result.result_path))) throw new Error('image_config');
   return result;
 }
-function clearModel() { $('modelForm').reset(); $('modelConfigId').value = ''; fillImageConfig(null); syncDefaultOutputMax(); fillClaudeThinking(null); }
+function clearModel() { $('modelForm').reset(); $('modelConfigId').value = ''; discoveredModels = []; discoveredProviderId = ''; $('discoveredProviderModel').replaceChildren(); $('discoveredProviderModel').hidden = true; setMessage('providerModelsMessage'); fillImageConfig(null); syncDefaultOutputMax(); fillClaudeThinking(null); }
 function clearSensitive() {
   assistantLoad?.controller.abort(); assistantLoad = null; assistantLoadStatus = 'idle';
   assistantState = {config: null, documents: [], releases: []}; assistantImportDocuments = []; assistantFormHydrated = false;
@@ -751,7 +766,7 @@ function clearSensitive() {
   $('modelProvider').replaceChildren(); $('testModel').replaceChildren();
   messages.clear();
   setMessage('imageMessage');
-  for (const id of ['statusHint', 'gateMessage', 'providerMessage', 'modelMessage', 'testMessage', 'usageMessage', 'quotaMessage', 'globalQuotaMessage', 'userQuotaMessage', 'blacklistMessage', 'proxyMessage', 'proxyCopyMessage', 'assistantConfigMessage', 'assistantDocumentMessage', 'assistantReleaseMessage']) setMessage(id);
+  for (const id of ['statusHint', 'gateMessage', 'providerMessage', 'providerModelsMessage', 'modelMessage', 'testMessage', 'usageMessage', 'quotaMessage', 'globalQuotaMessage', 'userQuotaMessage', 'blacklistMessage', 'proxyMessage', 'proxyCopyMessage', 'assistantConfigMessage', 'assistantDocumentMessage', 'assistantReleaseMessage']) setMessage(id);
   for (const id of ['providerCount', 'modelCount', 'usageCount', 'totalTokens']) $(id).textContent = '--';
   refreshLocalizedUi();
   assistantConfigBaseline = assistantConfigSnapshot();
@@ -1200,8 +1215,9 @@ $('providersList').addEventListener('click', event => {
   $('providerId').value = item.id; $('providerName').value = item.name;
   $('providerLabel').value = item.label || ''; $('providerBaseUrl').value = item.base_url;
   $('providerApiProtocol').value = providerApiProtocol(item);
+  $('providerImageProtocol').value = providerImageProtocol(item);
   $('providerSecretName').value = item.secret_name; $('providerAuthHeader').value = item.auth_header || 'authorization';
-  $('providerEnabled').checked = item.enabled !== false; setMessage('providerMessage'); $('providerName').focus();
+  $('providerEnabled').checked = item.enabled !== false; setMessage('providerMessage'); refreshThinkingControls(); $('providerName').focus();
 });
 $('modelsList').addEventListener('click', event => {
   if (active || !authorized) return;
@@ -1226,11 +1242,30 @@ $('modelsList').addEventListener('click', event => {
   setMessage('modelMessage'); $('modelId').focus();
 });
 
+$('discoverProviderModels').addEventListener('click', () => {
+  const providerId = $('modelProvider').value;
+  if (active || !authorized || !providerId || !providers.some(item => item.id === providerId && item.enabled !== false)) return setMessage('providerModelsMessage', 'providerModelsUnavailable', 'error');
+  discoveredModels = []; discoveredProviderId = '';
+  void operation('providerModelsMessage', async run => {
+    setMessage('providerModelsMessage', 'providerModelsLoading');
+    const result = await request(run, 'admin_provider_models', {provider_id: providerId}); assertCurrent(run);
+    if (result.provider_id !== providerId || !Array.isArray(result.models)) throw new Error('provider_models_failed');
+    discoveredProviderId = providerId; discoveredModels = result.models.filter(item => typeof item?.id === 'string' && item.id);
+    const select = $('discoveredProviderModel'); select.replaceChildren();
+    if (!discoveredModels.length) { select.hidden = true; return setMessage('providerModelsMessage', 'providerModelsEmpty', 'warning'); }
+    for (const item of discoveredModels) select.add(new Option(`${item.name || item.id} · ${item.id}`, item.id));
+    select.hidden = false; select.value = discoveredModels[0].id;
+    $('modelId').value = discoveredModels[0].id;
+    $('modelLabel').value = discoveredModels[0].name || discoveredModels[0].id;
+    setMessage('providerModelsMessage', 'providerModelsLoaded', 'success', {count: discoveredModels.length});
+  });
+});
 $('providerForm').addEventListener('submit', event => {
   event.preventDefault();
   if (active || !authorized || !$('providerForm').reportValidity()) return;
-  const body = {id: $('providerId').value || null, name: $('providerName').value.trim(), label: $('providerLabel').value.trim(), base_url: $('providerBaseUrl').value.trim(), api_protocol: $('providerApiProtocol').value, secret_name: $('providerSecretName').value.trim(), auth_header: $('providerAuthHeader').value, enabled: $('providerEnabled').checked};
+  const body = {id: $('providerId').value || null, name: $('providerName').value.trim(), label: $('providerLabel').value.trim(), base_url: $('providerBaseUrl').value.trim(), api_protocol: $('providerApiProtocol').value, image_protocol: $('providerImageProtocol').value, secret_name: $('providerSecretName').value.trim(), auth_header: $('providerAuthHeader').value, enabled: $('providerEnabled').checked};
   if (!API_PROTOCOLS.includes(body.api_protocol)) return setMessage('providerMessage', 'invalidApiProtocol', 'error');
+  if (!IMAGE_PROTOCOLS.includes(body.image_protocol)) return setMessage('providerMessage', 'invalidImageProtocol', 'error');
   if (!body.name || body.name.length > 80 || body.label.length > 120) return setMessage('providerMessage', 'providerRequired', 'error');
   if (!/^CHAT_KEY_[A-Z0-9_]{1,80}$/.test(body.secret_name)) return setMessage('providerMessage', 'invalidSecret', 'error');
   try { validProviderUrl(body.base_url); }
@@ -1324,7 +1359,8 @@ $('retryButton').onclick = () => void operation('gateMessage', loadAdmin, {verif
 $('clearProviderButton').onclick = () => { if (!active) { clearProvider(); setMessage('providerMessage'); } };
 $('clearModelButton').onclick = () => { if (!active) { clearModel(); setMessage('modelMessage'); } };
 $('maxOutputTokens').addEventListener('input', syncDefaultOutputMax);
-$('modelProvider').addEventListener('change', refreshThinkingControls);
+$('modelProvider').addEventListener('change', () => { if (discoveredProviderId !== $('modelProvider').value) { discoveredModels = []; discoveredProviderId = ''; $('discoveredProviderModel').replaceChildren(); $('discoveredProviderModel').hidden = true; setMessage('providerModelsMessage'); } refreshThinkingControls(); });
+$('discoveredProviderModel').addEventListener('change', () => { const item = discoveredModels.find(value => value.id === $('discoveredProviderModel').value); if (item && discoveredProviderId === $('modelProvider').value) { $('modelId').value = item.id; $('modelLabel').value = item.name || item.id; } });
 $('modelClaudeThinkingMode').addEventListener('change', refreshThinkingControls);
 $('testModel').addEventListener('change', () => { configureTestBudget(true); controls(); });
 window.ClubI18n?.mountSwitcher($('languageSwitcher'));

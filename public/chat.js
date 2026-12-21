@@ -1,4 +1,4 @@
-import {MAX_FILE_BYTES, MAX_REQUEST_BYTES, MAX_ATTACHMENTS, buildContext, estimateTokens, readResponses, continuation, chatEndpoint, nativeRequest, normalizeChatResponse, readableThinking, assistantSources, citedAssistantSources, assistantSourcePath, buildChatArchive, archiveAttachmentBytes, archiveSha256, archiveExtension} from './chat-core.js';
+import {MAX_FILE_BYTES, MAX_REQUEST_BYTES, MAX_ATTACHMENTS, extractOfficeText, buildContext, estimateTokens, readResponses, continuation, chatEndpoint, nativeRequest, normalizeChatResponse, readableThinking, assistantSources, citedAssistantSources, assistantSourcePath, buildChatArchive, archiveAttachmentBytes, archiveSha256, archiveExtension} from './chat-core.js';
 import {chatStore, createChatStore} from './chat-store.js';
 
 const ASSISTANT_MODE = /(?:^|\/)assistant\.html$/i.test(globalThis.location?.pathname || '');
@@ -1102,6 +1102,10 @@ async function prepareFile(file, item) {
     const data = await fileData(new Blob([file],{type:mime}));
     return {...base,kind:'image',data};
   }
+  if (['docx','pptx','xlsx'].includes(ext)) {
+    const text = await extractOfficeText(file);
+    return {...base,kind:'text',text};
+  }
   if (ext === 'pdf') {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (new TextDecoder().decode(bytes.slice(0,5)) !== '%PDF-') throw new Error('file');
@@ -1545,7 +1549,7 @@ $('files').onchange = async () => {
       pending.push(...prepared); renderAttachments();
       scheduleChatArchive('attachment', pending, chats);
     }
-  } catch (error) { if (guard === epoch) status(['pdf','file'].includes(error.message) ? error.message : 'file'); }
+  } catch (error) { if (guard === epoch) status(['pdf','office','file'].includes(error.message) ? error.message : 'file'); }
   finally { if (guard === epoch) { attaching = false; controls(); } }
 };
 $('rename').onclick = async () => {

@@ -1944,14 +1944,14 @@ async function readImageResponse(response: Response, maxBytes: number, signal: A
 }
 
 type Json = Record<string, unknown>;
-type ImageConfig = { api: 'images'|'responses'|'chat'|'custom'; request_format: 'images'|'responses'|'chat'; endpoint: string; edit_endpoint: string; responses_tool: boolean; qualities: string[]; sizes: string[]; custom_size: boolean; max_dimension: number; max_pixels: number; supports_references: boolean; supports_transparency: boolean; max_batch: number; media_hosts: string[]; field_map: Record<string,string>; fixed_parameters: Json; result_path: string };
-const defaults: ImageConfig = { api:'images', request_format:'images', endpoint:'', edit_endpoint:'', responses_tool:false, qualities:['auto'], sizes:['auto','1024x1024','1024x1536','1536x1024'], custom_size:false, max_dimension:4096, max_pixels:16777216, supports_references:false, supports_transparency:false, max_batch:10, media_hosts:[], field_map:{}, fixed_parameters:{}, result_path:'' };
+type ImageConfig = { api: 'images'|'responses'|'chat'|'custom'; request_format: 'images'|'responses'|'chat'; response_format: 'url'|'b64_json'; endpoint: string; edit_endpoint: string; responses_tool: boolean; qualities: string[]; sizes: string[]; custom_size: boolean; max_dimension: number; max_pixels: number; supports_references: boolean; supports_transparency: boolean; max_batch: number; media_hosts: string[]; field_map: Record<string,string>; fixed_parameters: Json; result_path: string };
+const defaults: ImageConfig = { api:'images', request_format:'images', response_format:'b64_json', endpoint:'', edit_endpoint:'', responses_tool:false, qualities:['auto'], sizes:['auto','1024x1024','1024x1536','1536x1024'], custom_size:false, max_dimension:4096, max_pixels:16777216, supports_references:false, supports_transparency:false, max_batch:10, media_hosts:[], field_map:{}, fixed_parameters:{}, result_path:'' };
 function obj(value: unknown): Json { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ImageError('input'); return value as Json; }
 function keys(value: Json, allowed: string[]) { if (Object.keys(value).some(x => !allowed.includes(x))) throw new ImageError('input'); }
 function imageConfig(value: unknown): ImageConfig {
   const raw = value == null ? {} : obj(value); keys(raw, Object.keys(defaults));
   const c = { ...defaults, ...raw } as ImageConfig;
-  if (!['images','responses','chat','custom'].includes(c.api) || !['images','responses','chat'].includes(c.request_format) || (c.api !== 'custom' && c.api !== c.request_format)) throw new ImageError('image_config');
+  if (!['images','responses','chat','custom'].includes(c.api) || !['images','responses','chat'].includes(c.request_format) || (c.api !== 'custom' && c.api !== c.request_format) || !['url','b64_json'].includes(c.response_format)) throw new ImageError('image_config');
   for (const k of ['responses_tool','custom_size','supports_references','supports_transparency'] as const) if (typeof c[k] !== 'boolean') throw new ImageError('image_config');
   for (const [n, max] of [['max_dimension',4096],['max_pixels',16777216],['max_batch',10]] as const) if (!Number.isInteger(c[n]) || c[n] < 1 || c[n] > max) throw new ImageError('image_config');
   for (const k of ['qualities','sizes'] as const) if (!Array.isArray(c[k]) || !c[k].length || c[k].length > 32 || c[k].some(x => typeof x !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(x)) || new Set(c[k]).size !== c[k].length) throw new ImageError('image_config');
@@ -1959,14 +1959,14 @@ function imageConfig(value: unknown): ImageConfig {
   for (const k of ['endpoint','edit_endpoint'] as const) if (typeof c[k] !== 'string' || c[k].length > 2048 || (c[k] && !c[k].startsWith('https://'))) throw new ImageError('image_config');
   if (c.api === 'custom' && !c.endpoint) throw new ImageError('image_config');
   if (typeof c.result_path !== 'string' || (c.result_path && !/^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,8}$/.test(c.result_path))) throw new ImageError('image_config');
-  const map = obj(c.field_map), fixed = obj(c.fixed_parameters); keys(map, ['model','prompt','size','quality','background','n']);
+  const map = obj(c.field_map), fixed = obj(c.fixed_parameters); keys(map, ['model','prompt','size','quality','background','n','response_format']);
   if (Object.values(map).some(x => typeof x !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(x)) || new Set(Object.values(map)).size !== Object.values(map).length || Object.keys(fixed).length > 16 || Object.entries(fixed).some(([k,v]) => !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k) || !['string','number','boolean'].includes(typeof v) || (typeof v === 'string' && v.length > 500) || (typeof v === 'number' && !Number.isFinite(v)))) throw new ImageError('image_config');
   if (c.api !== 'custom' && (Object.keys(map).length || Object.keys(fixed).length || c.result_path)) throw new ImageError('image_config');
-  const fields = c.request_format === 'images' ? ['model','prompt','size','quality','background','n'] :
+  const fields = c.request_format === 'images' ? ['model','prompt','size','quality','background','n','response_format'] :
     c.request_format === 'responses' ? ['model','input','size','quality','background','tools','tool_choice','store'] :
     ['model','messages','size','quality','background','stream'];
   const effective = fields.map(k => String(map[k] || k));
-  if (new Set(effective).size !== effective.length || Object.keys(fixed).some(k => effective.includes(k) || fields.includes(k) || ['model','prompt','size','quality','background','n'].includes(k))) throw new ImageError('image_config');
+  if (new Set(effective).size !== effective.length || Object.keys(fixed).some(k => effective.includes(k) || fields.includes(k) || ['model','prompt','size','quality','background','n','response_format'].includes(k))) throw new ImageError('image_config');
   return c;
 }
 function imageCapabilities(c: ImageConfig) { return { qualities:c.qualities, sizes:c.sizes, custom_size:c.custom_size, max_dimension:c.max_dimension, max_pixels:c.max_pixels, supports_references:c.supports_references, supports_transparency:c.supports_transparency, max_batch:c.max_batch }; }
@@ -1999,7 +1999,13 @@ function atPath(value: unknown, path: string): unknown { for (const part of path
 function findResult(value: unknown, config: ImageConfig): unknown {
   if (config.result_path) return atPath(value, config.result_path);
   const o = value as any;
-  if (config.request_format === 'images') return o?.data?.[0]?.b64_json ?? o?.data?.[0]?.url;
+  if (config.request_format === 'images') {
+    for (const item of Array.isArray(o?.data) ? o.data : []) {
+      if (typeof item?.b64_json === 'string' && item.b64_json) return item.b64_json;
+      if (typeof item?.url === 'string' && item.url) return item.url;
+    }
+    return undefined;
+  }
   if (config.request_format === 'responses') {
     for (const item of o?.output || []) { if (item?.type === 'image_generation_call' && item.result) return item.result; for (const part of item?.content || []) if (part?.type === 'output_image' || part?.type === 'image') return part.image_url ?? part.b64_json ?? part.url; }
   } else {
@@ -2015,11 +2021,12 @@ async function generateImage(args: { config:ImageConfig; baseUrl:string; modelKe
   const root = args.baseUrl.replace(/\/(?:responses|response|chat\/completions|images\/generations|images\/edits)$/i,'').replace(/\/$/,'');
   const endpoint = input.references.length && c.request_format === 'images' ? (c.edit_endpoint || (c.api === 'custom' ? c.endpoint : `${root}/images/edits`)) : (c.endpoint || (c.request_format === 'images' ? `${root}/images/generations` : c.request_format === 'chat' ? `${root}/chat/completions` : /\/response$/i.test(args.baseUrl) ? args.baseUrl : `${root}/responses`));
   await args.validateUrl(endpoint);
-  const fields: Json = { model:args.modelKey, prompt:input.prompt, size:input.options.size, quality:input.options.quality, background:input.options.background, n:1 };
+  const fields: Json = { model:args.modelKey, prompt:input.prompt, size:input.options.size, n:1, response_format:c.response_format };
+  if (c.request_format !== 'images') Object.assign(fields, { quality:input.options.quality, background:input.options.background });
   let body: BodyInit; const headers = new Headers(args.headers);
   if (c.request_format === 'images' && input.references.length) {
     const form = new FormData();
-    for (const [key,value] of Object.entries(fields)) form.set(c.field_map[key] || key, String(value));
+    for (const [key,value] of Object.entries(fields)) if (key !== 'response_format') form.set(c.field_map[key] || key, String(value));
     for (const [key,value] of Object.entries(c.fixed_parameters)) form.set(key,String(value));
     for (const r of input.references) form.append('image[]', new Blob([r.media.bytes], { type:r.media.mime }), r.name);
     body = form;
@@ -2040,13 +2047,11 @@ async function generateImage(args: { config:ImageConfig; baseUrl:string; modelKe
   let imageBytes: Uint8Array; let declared: string | undefined;
   if (/^https:\/\//i.test(result)) {
     const u = new URL(result); if (!c.media_hosts.includes(u.hostname.toLowerCase()) || u.username || u.password || u.port || u.hash) throw new ImageError('image_media_url',502);
-    // fetch() resolves hostnames independently from validateUrl(). Until a TLS
-    // transport can pin the validated address, DNS hostnames are not safe here:
-    // a rebinding answer could send the connection to a private service.
-    // A literal IPv4 address has no second DNS lookup and is still checked by
-    // validateUrl; signed query parameters remain intact.
+    // The hostname must be explicitly allowlisted and public at validation time.
+    // fetch() performs a second DNS resolution, so a rebinding race remains a
+    // residual risk until the runtime can pin the validated address. Do not
+    // forward the provider Authorization header to this media request.
     await args.validateUrl(u.origin + u.pathname);
-    if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(u.hostname)) throw new ImageError('image_media_url',502);
     const media = await fetch(u.href, { signal, redirect:'error', headers:{ accept:'image/png,image/jpeg,image/webp' } });
     if (!media.ok) throw new ImageError('image_media_url',502);
     imageBytes = await readImageResponse(media, IMAGE_BYTES, signal);
@@ -2065,6 +2070,7 @@ type Provider = {
   label: string;
   base_url: string;
   api_protocol: ChatProtocolSetting;
+  image_protocol: 'auto' | 'images_generations';
   secret_name: string;
   auth_header: 'authorization' | 'x-api-key';
   enabled: boolean;
@@ -2122,7 +2128,7 @@ const ACTIONS = new Set([
   'assistant_admin_get', 'assistant_admin_config_save', 'assistant_admin_document_save', 'assistant_admin_document_archive',
   'assistant_admin_publish', 'assistant_admin_rollback', 'assistant_admin_import',
   'image_catalog', 'image_begin', 'image_generate', 'image_cancel', 'image_admin_get', 'image_admin_save', 'image_admin_resolve',
-  'catalog', 'respond', 'generation_recover', 'admin_get', 'admin_save_provider', 'admin_save_model',
+  'catalog', 'respond', 'generation_recover', 'admin_get', 'admin_save_provider', 'admin_save_model', 'admin_provider_models',
   'admin_delete_provider', 'admin_delete_model',
   'admin_usage', 'admin_test', 'quota', 'admin_quota_get', 'admin_quota_save',
   'admin_user_directory', 'admin_blacklist_list', 'admin_set_blacklist',
@@ -2462,7 +2468,7 @@ function validateInput(input: unknown, model: Model): { input: Json[]; inputByte
 }
 
 async function providers(): Promise<Provider[]> {
-  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,secret_name,auth_header,enabled&order=name.asc');
+  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,image_protocol,secret_name,auth_header,enabled&order=name.asc');
 }
 
 async function models(): Promise<Model[]> {
@@ -2540,6 +2546,14 @@ async function saveProvider(payload: Json) {
   const id = payload.id == null ? undefined : payload.id;
   if (id !== undefined && !isUuid(id)) throw new HttpError('input', 400);
   let apiProtocol: ChatProtocolSetting = 'auto';
+  let imageProtocol: Provider['image_protocol'] = 'auto';
+  if (Object.prototype.hasOwnProperty.call(payload, 'image_protocol')) {
+    if (payload.image_protocol !== 'auto' && payload.image_protocol !== 'images_generations') throw new HttpError('image_protocol', 400);
+    imageProtocol = payload.image_protocol;
+  } else if (id) {
+    const existing = await restJson<Array<Pick<Provider, 'image_protocol'>>>(`chat_providers?id=eq.${encodeURIComponent(id)}&deleted_at=is.null&select=image_protocol&limit=1`);
+    imageProtocol = existing[0]?.image_protocol ?? 'auto';
+  }
   if (Object.prototype.hasOwnProperty.call(payload, 'api_protocol')) {
     if (payload.api_protocol !== 'auto' && payload.api_protocol !== 'responses' && payload.api_protocol !== 'messages' && payload.api_protocol !== 'chat') throw new HttpError('api_protocol', 400);
     apiProtocol = payload.api_protocol;
@@ -2550,6 +2564,7 @@ async function saveProvider(payload: Json) {
   const body = {
     ...(id ? { id } : {}),
     api_protocol: apiProtocol,
+    image_protocol: imageProtocol,
     name: text(payload.name, 80, true),
     label: text(payload.label, 120) || '',
     base_url: await publicHttpsUrl(payload.base_url),
@@ -2563,7 +2578,7 @@ async function saveProvider(payload: Json) {
     for (const model of attached.filter(x => (x.purpose ?? 'chat') === 'chat')) validateProtocolCapabilities(chatEndpoint(body.base_url, body.api_protocol).protocol, model, model.claude_thinking);
   }
   const rows = await restJson<Provider[]>('chat_providers?on_conflict=id', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(body) });
-  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
+  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, image_protocol: rows[0].image_protocol, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
 }
 
 async function saveModel(payload: Json) {
@@ -3074,10 +3089,50 @@ async function adminGet(request: Request) {
   await context(request, true);
   const [providerRows, modelRows] = await Promise.all([providers(), models()]);
   return {
-    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
+    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, image_protocol: x.image_protocol, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
     // version 与 chat_model_delete 的乐观并发校验一致（updated_at 毫秒）。
     models: modelRows.map(x => ({ ...x, model_id: x.model_key, version: x.updated_at ? Date.parse(x.updated_at) : 0 }))
   };
+}
+
+async function discoverProviderModels(request: Request, providerId: unknown) {
+  if (!isUuid(providerId)) throw new HttpError('input', 400);
+  await context(request, true);
+  const provider = (await providers()).find(item => item.id === providerId);
+  if (!provider || !provider.enabled) throw new HttpError('provider_unavailable', 400);
+  const base = await publicHttpsUrl(provider.base_url);
+  const url = new URL(base);
+  url.pathname = url.pathname.replace(/\/(?:responses|response|messages?|chat\/completions|images\/(?:generations|edits))$/i, '').replace(/\/+$/, '') + '/models';
+  const endpoint = await publicHttpsUrl(url.href);
+  const keyName = secretName(provider.secret_name);
+  const headers = new Headers({ accept: 'application/json' });
+  headers.set(provider.auth_header, provider.auth_header === 'authorization' ? `Bearer ${Deno.env.get(keyName)!}` : Deno.env.get(keyName)!);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(endpoint, { method: 'GET', headers, redirect: 'error', signal: controller.signal });
+    if (!response.ok) throw new HttpError('provider_models_failed', 502);
+    const bytes = await readChatBody(new Request('https://bounded.invalid/', { method: 'POST', headers: response.headers, body: response.body, signal: controller.signal, duplex: 'half' } as RequestInit), { maxBytes: 1024 * 1024, signal: controller.signal, timeoutMs: 10_000 });
+    let payload: unknown;
+    try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { throw new HttpError('provider_models_failed', 502); }
+    const rows = (payload as { data?: unknown })?.data;
+    if (!Array.isArray(rows)) throw new HttpError('provider_models_failed', 502);
+    const seen = new Set<string>();
+    const result: Array<{ id: string; name: string }> = [];
+    for (const value of rows.slice(0, 200)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const row = value as Record<string, unknown>;
+      const id = typeof row.id === 'string' ? row.id.trim() : '';
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 120) : id;
+      result.push({ id, name });
+    }
+    return json(request, { provider_id: provider.id, models: result });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(controller.signal.aborted ? 'provider_models_timeout' : 'provider_models_failed', controller.signal.aborted ? 504 : 502);
+  } finally { clearTimeout(timer); }
 }
 
 async function modelAccessAdmin(request: Request, action: string, payload: Json): Promise<Json> {
@@ -3384,7 +3439,11 @@ async function imageAction(request: Request, action: string, payload: Json): Pro
     if (!isUuid(payload.request_id)) throw new HttpError('input',400);
     if (action === 'image_cancel') return json(request, await call('chat_image_cancel', {p_user_id:ctx.user.id,p_request_id:payload.request_id}));
     const { model, provider } = await bounded(modelWithProvider(payload.model_id, true, ctx.user.id, false, 'image'));
-    const config = imageConfig(model.image_config), input = await bounded(imageInput(payload, config));
+    const config = imageConfig(model.image_config);
+    if (provider.image_protocol === 'images_generations' && config.api !== 'custom') {
+      config.api = 'images'; config.request_format = 'images';
+    }
+    const input = await bounded(imageInput(payload, config));
     const fingerprint = await bounded(imageFingerprint(model.id, input));
     if (action === 'image_begin') {
       const count = integer(payload.count,1,config.max_batch);
@@ -3455,11 +3514,11 @@ async function main(request: Request, payload: Json): Promise<Response> {
     image_generate: ['request_id','model_id','prompt','options','references','slot'], image_cancel: ['request_id'],
     image_admin_get: ['user_id','page','page_size','from','to'], image_admin_save: ['settings'],
     image_admin_resolve: ['request_id','slot','generated','note'],
-    admin_get: [], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort'],
+    admin_get: [], admin_provider_models: ['provider_id'], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort'],
     generation_recover: [],
     admin_test: ['model_id', 'prompt', 'max_output_tokens', 'reasoning_effort'],
     admin_usage: ['page', 'pageSize', 'limit', 'from', 'to'],
-    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'secret_name', 'auth_header', 'enabled'],
+    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'image_protocol', 'secret_name', 'auth_header', 'enabled'],
     admin_save_model: ['id', 'provider_id', 'model_key', 'model_id', 'display_name', 'introduction', 'context_window', 'max_output_tokens', 'default_max_output_tokens', 'reasoning_efforts', 'default_reasoning_effort', 'claude_thinking', 'supports_images', 'supports_pdf', 'preserve_reasoning', 'enabled', 'visibility', 'purpose', 'image_config'],
     admin_delete_provider: ['id'],
     admin_delete_model: ['id', 'expected_version'],
@@ -3477,6 +3536,7 @@ async function main(request: Request, payload: Json): Promise<Response> {
   if (action === 'admin_model_access_get' || action === 'admin_model_access_save') return json(request, await modelAccessAdmin(request, action, payload));
   if (action.startsWith('custom_model_')) return json(request, await customModelAdmin(request, action, payload));
   if (action === 'admin_get') return json(request, await adminGet(request));
+  if (action === 'admin_provider_models') return await discoverProviderModels(request, payload.provider_id);
   if (action === 'admin_save_provider') return json(request, { provider: await saveProviderAfterAuth(request, payload) });
   if (action === 'admin_save_model') return json(request, { model: await saveModelAfterAuth(request, payload) });
   if (action === 'admin_delete_provider') return json(request, { result: await deleteProviderAfterAuth(request, payload) });

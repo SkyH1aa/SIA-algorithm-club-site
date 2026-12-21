@@ -4,15 +4,27 @@
 
 成员页、管理页、Edge Function、Chat SQL 和本地 mock 均已实现。本次只完成本地开发检查和文档核对：没有部署 Edge Function、执行线上 SQL、调用供应商、提交或 push。上线付费验收需要站点所有者自行授权并执行。
 
+## Office 附件：DOCX / PPTX / XLSX
+
+AIChat 与小Bru助手现可选择 `.docx`、`.pptx`、`.xlsx` 文件。浏览器在本机读取 DOCX 段落、PPTX 幻灯片文本和 XLSX 工作表单元格，再作为普通 `input_text` 连同文件名发给所选模型；不是把 OOXML 原文件交给模型原生解析，也不保证保留表格格式、图表、公式或嵌入图片。加密／损坏文件、旧版 `.doc`／`.ppt`、超大解压结果与超过提取文本上限的文件会拒绝。支持范围和单次限制显示在页面隐私说明中。
+
+此改动在浏览器内提取文本，**不改 Chat Edge Function 的 PDF／图片协议，不改数据库 schema，不需要 SQL，也不需要为解析部署 `chat` Edge Function**。原始 Office 字节仍通过现有管理存档路径留档，归档扩展名白名单需同步支持 `docx`、`pptx`、`xlsx`。
+
+网页发布时发布更新的 `public/chat.html`、`public/assistant.html`、`public/chat.js`、`public/chat-core.js`、`public/chat-i18n.js`、重建后的 `public/chat-file-bundle.js` 及同步更新后的 `public/i18n-dict.js` 和版本化静态引用。
+
+若希望云盘附件保留真实扩展名而不是回退 `.bin`，还需在正确 Supabase 项目的 Dashboard → Edge Functions → `club-drive` → Code，把完整 `docs/chat-deployment/club-drive-dashboard-index.ts` 全文替换 `index.ts` 并点 **Deploy updates**；保持现有 `WEBDAV_*` 与 `CLUB_SERVICE_ROLE_KEY` Secrets。`docs/chat-deployment/club-drive-dashboard-index.ts` 是维护者由 `supabase/functions/club-drive/index.ts` 与共享代码生成的独立 bundle，Supabase 网页编辑器不需要新增 `_shared` 文件。若不部署此函数更新，未知扩展仍按旧实现以 `.bin` 归档，不影响模型收到的提取文本；仓库源码变化本身不会改变已部署函数。
+
+回归：本地 DOCX/PPTX/XLSX 合成 OOXML/ZIP fixtures 覆盖解压、段落／幻灯片顺序／工作表和拒绝损坏、超限与旧二进制格式；归档 API mock 验证三种原扩展名和现有 SHA-256 / WebDAV 路径。不使用真实模型或云盘验收。
+
 ## 在线生图：当前增量部署与操作
 
-本节优先于后文以往各轮“仅更新某函数/无需 SQL”的说明。先暂停新生成并等待在途请求，然后按 **完整主 SQL `supabase/club-chat-schema.sql` → `chat` → `club-drive` → 前端** 部署；网页 Dashboard 也可执行经同步核对的 `docs/chat-deployment/club-chat-schema.sql` 副本，两者只执行一份。维护者先重建并校验 SQL 副本、`chat-dashboard-index.ts` 和 `club-drive-dashboard-index.ts`；分别全文粘贴到对应函数，不要粘贴有相对 import 的开发源码。生图不要求单独更新 `chat-api-proxy`。保留原表及数据，不靠删表解决迁移问题。
+本节优先于后文以往各轮“仅更新某函数/无需 SQL”的说明。先暂停新生成并等待在途请求，然后按 **完整主 SQL `supabase/club-chat-schema.sql` → `chat` → 前端** 部署；网页 Dashboard 也可执行经同步核对的 `docs/chat-deployment/club-chat-schema.sql` 副本，两者只执行一份。维护者先重建并校验 SQL 副本和 `chat-dashboard-index.ts`，将 bundle 全文粘贴到 `chat`，不要粘贴有相对 import 的开发源码。生图不要求单独更新 `chat-api-proxy` 或 `club-drive`；只有本轮同时启用 Office 原件扩展名归档时，才按 Office 小节更新 `club-drive`。保留原表及数据，不靠删表解决迁移问题。
 
 核对 Chat 的 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CHAT_CORS_ORIGINS` 和所用 `CHAT_KEY_*`；`club-drive` 另需 `CLUB_SERVICE_ROLE_KEY` 及已有 123 WebDAV 三项 Secrets。真实 Key 只存服务端。函数各自仍校验用户及权限；若关闭网关 Verify JWT，不能因此放宽函数自身鉴权或表/RPC 权限。发布 `public/chat-images.html`、`chat-images.css`、`chat-images.js`、`chat-images-core.js`、`chat-images-store.js`、`chat-images-i18n.js`、重建的 `chat-images-file-bundle.js`，以及本轮 Chat 入口、管理页和共享前端、SW 与版本化资源；推荐完整发布以免缺依赖。SW 只提供静态离线壳，不缓存认证请求或图片结果；离线无法请求模型，`file://` 仍受认证和 Origin 等平台限制。
 
-超级管理员在 Chat 管理页新增或编辑 model，明确选择 **image 用途**，关联已启用的 provider，填写上游真实 model ID、启用状态、可见范围及图像能力。普通 Chat/助手使用 `chat` 用途，生图 catalog/请求使用 `image` 用途；服务端也检查用途和授权，`supports_images` 只是聊天附件输入能力，不是生图授权。图像配置可选 images、responses、chat 或 custom 请求格式，按供应商实情配置尺寸、质量、参考图、透明背景、上限、精确端点、返回路径和媒体主机白名单；保存配置不等于验证接口。provider 填公网 HTTPS 地址并遵守服务端 URL 校验，Key 仅填 Secret 引用名。
+超级管理员在 Chat 管理页新增或编辑 model，明确选择 **image 用途**，关联已启用的 provider，填写上游真实 model ID、启用状态、可见范围及图像能力。普通 Chat/助手使用 `chat` 用途，生图 catalog/请求使用 `image` 用途；服务端也检查用途和授权，`supports_images` 只是聊天附件输入能力，不是生图授权。图像配置可选 images、responses、chat 或 custom 请求格式，按供应商实情配置尺寸、质量、参考图、透明背景、上限、精确端点、返回格式和媒体主机白名单；`response_format` 默认 `b64_json`，若选 `url`，供应商返回的 HTTPS 主机必须逐一列入 `media_hosts`。保存配置不等于验证接口。provider 填公网 HTTPS 地址并遵守服务端 URL 校验，Key 仅填 Secret 引用名。模型表单可点击“从当前供应商拉取模型”，服务端只按已选 provider ID 读取其配置和 Secret 并请求该供应商的 `/v1/models`；不会接受浏览器提供的上游 URL/Key，也不会自动保存，结果需审核后再保存模型。
 
-生图 endpoint 可使用实际精确地址，或从 `/v1` 根按格式构造 `/images/generations`、`/responses`、`/chat/completions`；参考图编辑可配置单独 endpoint。供应商需要单数 `/v1/response` 时，生图 Responses 的精确地址会原样使用；这只适用于生图路径，后文普通文本 Chat 和对外代理仍不支持单数 `/response`。远程图片只从管理员允许的媒体白名单抓取并校验。为关闭 DNS 校验与实际连接解析之间的 rebinding 窗口，当前只接受白名单中的公网 HTTPS IPv4 字面地址；域名/CDN 图片 URL 会失败关闭，且上游 TLS 证书须匹配该 IP。优先配置供应商返回 Base64 图像，抓取图片时不转发供应商认证头。不同供应商格式与参数不可凭名称推断，真实兼容性需经授权验证。
+生图 endpoint 可使用实际精确地址，或从 `/v1` 根按格式构造 `/images/generations`、`/responses`、`/chat/completions`；当 provider 图片协议选择 `images_generations` 时，非 custom 图片模型固定按 Images API 构造 `/v1/images/generations`，不改变同一 provider 的文字 Chat 协议。Images 请求支持配置 `response_format=url` 或 `b64_json`，默认推荐 Base64；会从 `data` 数组中选取第一个可用的 `b64_json` 或 `url`，并统一校验后返回工作台。参考图编辑可配置单独 endpoint。供应商需要单数 `/v1/response` 时，生图 Responses 的精确地址会原样使用；这只适用于生图路径，后文普通文本 Chat 和对外代理仍不支持单数 `/response`。远程图片只从管理员配置的 `media_hosts` HTTPS 主机白名单抓取，禁止重定向且不转发供应商认证头；还会校验公网 DNS、图片内容/尺寸并限制读取体积。DNS 预检和实际 fetch 之间仍有 DNS rebinding 残余窗口，当前运行时尚不能固定实际连接到已验证的地址，因此不能声称该窗口已完全消除。不同供应商格式与参数不可凭名称推断，真实兼容性需经授权验证。
 
 生图额度独立于文本 token：全站每日与用户默认每日按张额度初始均为 **0**（禁止），可按 UUID 覆盖，`null` 不限；以北京时间 00:00 为日界。批量预留后逐张请求，已派发的失败、取消、超时、掉线或结算不明可能为 `uncertain`，保守占额、不自动重试或退款；停止不保证供应商停止或免费。超管核对实际结果和账单后，可按请求槽位附说明确认 0 或 1 张。按张额度不是费用硬上限。
 
@@ -116,7 +128,7 @@ Edge Function 已经自行校验 Bearer token，并通过 Supabase Auth `/auth/v
 - `auth_header`：按供应商要求选择 `authorization` 或 `x-api-key`。原生 Claude 应选择 `x-api-key`；Messages 请求自动带 `anthropic-version: 2023-06-01`。
 - `enabled`：上线前先保持关闭，完成配置和付费验收后再开启。
 
-供应商表单提供独立的“API 协议”下拉框。`api_protocol` 保存为 `auto`、`responses`、`messages` 或 `chat`；旧配置默认为 `auto`，继续通过 URL 后缀识别：
+供应商表单同时提供文字 Chat 的“API 协议”和独立的“图片协议”下拉框。`api_protocol` 只控制文字 Chat，保存为 `auto`、`responses`、`messages` 或 `chat`；`image_protocol` 只控制生图，保存为 `auto` 或 `images_generations`，因此同一供应商可以同时承载文字 Chat 和 `/v1/images/generations`。旧配置的图片协议默认为 `auto`，不会改变既有文字请求。`api_protocol` 旧配置继续通过 URL 后缀识别：
 
 | 自动识别时的地址示例 | 协议 |
 | --- | --- |

@@ -730,11 +730,11 @@ const translatedCopy = new Map();
       assert.equal(node('modelApiProtocolHelp').textContent, dictionaries[lang].chatAdmin.modelApiProtocolHelp);
       assert.equal(node('providerBaseUrl').title, dictionaries[lang].chatAdmin.baseUrlHelp);
     }
-    const savedProvider = {...provider, label: 'Unsaved provider label', base_url: urlDraft, api_protocol: protocol};
+    const savedProvider = {...provider, label: 'Unsaved provider label', base_url: urlDraft, api_protocol: protocol, image_protocol: 'auto'};
     const beforeSave = calls.length;
     reply('save_provider', {}); refreshReplies(savedProvider);
     submit('providerForm'); await settleProxy();
-    assert.deepEqual(calls[beforeSave], {action: 'save_provider', ...savedProvider}, 'Chosen protocol is sent unchanged with the original URL and auth header');
+    assert.deepEqual(calls[beforeSave], {action: 'save_provider', ...savedProvider}, 'Chosen protocols are sent unchanged with the original URL and auth header');
     assert.equal(node('providerApiProtocol').value, 'auto', 'Successful save resets protocol');
     assert.equal(node('providerId').value, '');
     assert.equal(run('providers[0].api_protocol'), protocol);

@@ -230,6 +230,17 @@ const parse = async (response: Response) => ({ status: response.status, body: aw
   }))).status, 200);
   assert.equal(davCalls.find(call => call.method === 'PUT')!.url, put.url);
 
+  for (const officeExt of ['docx', 'pptx', 'xlsx']) {
+    davCalls = [];
+    const officeResponse = await call(new Request(`${project}/functions/v1/club-drive`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${member}`, 'x-drive-action': 'chat-attachment', 'x-chat-attachment-hash': digest, 'x-chat-attachment-ext': officeExt },
+      body: bytes
+    }));
+    assert.equal((await parse(officeResponse)).status, 200, `office archive extension ${officeExt} is preserved`);
+    assert.equal(davCalls.find(call => call.method === 'PUT')!.url.endsWith(`.${officeExt}`), true);
+  }
+
   for (const [headers, payload, status] of [
     [{ 'x-chat-attachment-hash': 'f'.repeat(64) }, bytes, 400],
     [{}, new Uint8Array(), 400],

@@ -6,8 +6,194 @@
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 const MAX_ATTACHMENTS = 4;
+const MAX_OFFICE_TEXT_CHARS = 1000000;
+const MAX_OFFICE_UNPACKED_BYTES = 20 * 1024 * 1024;
+const MAX_OFFICE_MEMBER_BYTES = 8 * 1024 * 1024;
 const IMAGE_TOKEN_ESTIMATE = {low:1024,auto:4096,high:8192};
 const PDF_TOKEN_ESTIMATE = 8192;
+const OFFICE_FILE_EXTENSIONS = new Set(['docx','pptx','xlsx']);
+const ZIP_EOCD_SIGNATURE = 0x06054b50;
+const ZIP_CENTRAL_SIGNATURE = 0x02014b50;
+const ZIP_LOCAL_SIGNATURE = 0x04034b50;
+const ZIP_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = ZIP_CRC_TABLE[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function officeXmlText(xml) {
+  if (typeof xml !== 'string' || xml.length > MAX_OFFICE_MEMBER_BYTES || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw new Error('office');
+  return xml
+    .replace(/<w:tab\b[^>]*\/?\s*>/gi, '\t')
+    .replace(/<a:br\b[^>]*\/?\s*>/gi, '\n')
+    .replace(/<w:br\b[^>]*\/?\s*>/gi, '\n')
+    .replace(/<\/w:p\s*>/gi, '\n')
+    .replace(/<\/a:p\s*>/gi, '\n')
+    .replace(/<\/row\s*>/gi, '\n')
+    .replace(/<\/c\s*>/gi, '\t')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, token) => {
+      if (token === 'amp') return '&';
+      if (token === 'lt') return '<';
+      if (token === 'gt') return '>';
+      if (token === 'quot') return '"';
+      if (token === 'apos') return "'";
+      const value = token[1]?.toLowerCase() === 'x' ? Number.parseInt(token.slice(2), 16) : Number.parseInt(token.slice(1), 10);
+      return Number.isInteger(value) && value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '�';
+    })
+    .replace(/\t{2,}/g, '\t')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+}
+
+function xmlAttribute(tag, name) {
+  for (const match of tag.matchAll(/([A-Za-z0-9_:.-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+    if (match[1] === name) return match[2] ?? match[3] ?? '';
+  }
+  return '';
+}
+
+async function inflateOfficeMember(compressed, expectedSize) {
+  if (typeof DecompressionStream !== 'function') throw new Error('office');
+  const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > expectedSize || total > MAX_OFFICE_MEMBER_BYTES) { await reader.cancel(); throw new Error('office'); }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch { /* reader may already be closed */ }
+    throw new Error('office');
+  }
+  if (total !== expectedSize) throw new Error('office');
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+  return output;
+}
+
+function zipEndOffset(view) {
+  const start = Math.max(0, view.byteLength - 65557);
+  for (let offset = view.byteLength - 22; offset >= start; offset--) {
+    if (view.getUint32(offset, true) !== ZIP_EOCD_SIGNATURE) continue;
+    const commentLength = view.getUint16(offset + 20, true);
+    if (offset + 22 + commentLength === view.byteLength) return offset;
+  }
+  throw new Error('office');
+}
+async function extractOfficeText(file) {
+  const name = String(file?.name || '');
+  const ext = name.split('.').pop().toLowerCase();
+  if (!OFFICE_FILE_EXTENSIONS.has(ext) || !file?.size || file.size > MAX_FILE_BYTES || typeof file.arrayBuffer !== 'function') throw new Error('office');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength !== file.size || bytes.byteLength < 22) throw new Error('office');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = zipEndOffset(view);
+  if (view.getUint16(end + 4, true) !== 0 || view.getUint16(end + 6, true) !== 0 || view.getUint16(end + 8, true) !== view.getUint16(end + 10, true)) throw new Error('office');
+  const count = view.getUint16(end + 10, true), centralSize = view.getUint32(end + 12, true), centralOffset = view.getUint32(end + 16, true);
+  if (!count || count > 1000 || centralOffset + centralSize !== end || end + 22 + view.getUint16(end + 20, true) !== bytes.byteLength) throw new Error('office');
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  const members = new Map();
+  let cursor = centralOffset, totalSize = 0;
+  for (let index = 0; index < count; index++) {
+    if (cursor + 46 > end || view.getUint32(cursor, true) !== ZIP_CENTRAL_SIGNATURE) throw new Error('office');
+    const flags = view.getUint16(cursor + 8, true), method = view.getUint16(cursor + 10, true);
+    const crc = view.getUint32(cursor + 16, true), compressedSize = view.getUint32(cursor + 20, true), size = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true), extraLength = view.getUint16(cursor + 30, true), commentLength = view.getUint16(cursor + 32, true), localOffset = view.getUint32(cursor + 42, true);
+    const next = cursor + 46 + nameLength + extraLength + commentLength;
+    if (next > end || flags & 1 || flags & 0x40 || ![0,8].includes(method) || size > MAX_OFFICE_MEMBER_BYTES || compressedSize > MAX_FILE_BYTES) throw new Error('office');
+    const path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)).replaceAll('\\\\','/');
+    if (path.startsWith('/') || path.split('/').some(part => part === '..' || part === '.') || path.includes('\\0')) throw new Error('office');
+    if (path.endsWith('.xml') || path.endsWith('.rels')) {
+      if (localOffset + 30 > centralOffset || view.getUint32(localOffset, true) !== ZIP_LOCAL_SIGNATURE) throw new Error('office');
+      const localNameLength = view.getUint16(localOffset + 26, true), localExtraLength = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + localNameLength + localExtraLength, dataEnd = dataStart + compressedSize;
+      if (dataEnd > centralOffset || decoder.decode(bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength)) !== path || view.getUint16(localOffset + 8, true) !== method) throw new Error('office');
+      const compressed = bytes.subarray(dataStart, dataEnd);
+      let content;
+      if (method === 0) content = compressed.slice();
+      else content = await inflateOfficeMember(compressed, size);
+      if (content.byteLength !== size || zipCrc32(content) !== crc) throw new Error('office');
+      totalSize += content.byteLength;
+      if (totalSize > MAX_OFFICE_UNPACKED_BYTES) throw new Error('office');
+      members.set(path, decoder.decode(content));
+    }
+    cursor = next;
+  }
+  if (cursor !== end) throw new Error('office');
+  const text = [];
+  if (ext === 'docx') {
+    const document = members.get('word/document.xml');
+    if (!document) throw new Error('office');
+    for (const path of ['word/document.xml','word/footnotes.xml','word/endnotes.xml','word/header1.xml','word/header2.xml','word/header3.xml','word/footer1.xml','word/footer2.xml','word/footer3.xml']) {
+      const value = members.get(path);
+      const extracted = value ? officeXmlText(value) : '';
+      if (extracted) text.push(path === 'word/document.xml' ? extracted : `[${path}]\n${extracted}`);
+    }
+  } else if (ext === 'pptx') {
+    const presentation = members.get('ppt/presentation.xml'), rels = members.get('ppt/_rels/presentation.xml.rels');
+    const targets = [];
+    if (presentation && rels) {
+      const targetById = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [xmlAttribute(tag,'Id'),xmlAttribute(tag,'Target')]));
+      const ids = [...presentation.matchAll(/<p:sldId\b[^>]*>/g)].map(([tag]) => xmlAttribute(tag,'r:id'));
+      for (const id of ids) {
+        const target = targetById.get(id);
+        if (target) targets.push('ppt/' + target.replace(/^\.\//,''));
+      }
+    }
+    if (!targets.length) targets.push(...[...members.keys()].filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path)).sort((a,b) => Number(a.match(/slide(\d+)/)?.[1]) - Number(b.match(/slide(\d+)/)?.[1])));
+    if (!targets.length) throw new Error('office');
+    for (let index = 0; index < targets.length; index++) {
+      const slide = members.get(targets[index]);
+      if (!slide) throw new Error('office');
+      const extracted = officeXmlText(slide);
+      if (extracted) text.push(`[Slide ${index + 1}]\n${extracted}`);
+    }
+  } else {
+    const shared = members.get('xl/sharedStrings.xml') || '';
+    const sharedStrings = [...shared.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(([, body]) => officeXmlText(body));
+    const workbook = members.get('xl/workbook.xml'), rels = members.get('xl/_rels/workbook.xml.rels');
+    const targets = [];
+    if (workbook && rels) {
+      const targetById = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [xmlAttribute(tag,'Id'),xmlAttribute(tag,'Target')]));
+      for (const [tag] of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+        const id = xmlAttribute(tag,'r:id'), target = targetById.get(id);
+        if (target) targets.push({name:xmlAttribute(tag,'name') || `Sheet ${targets.length + 1}`,path:'xl/' + target.replace(/^\.\//,'')});
+      }
+    }
+    if (!targets.length) targets.push(...[...members.keys()].filter(path => /^xl\/worksheets\/sheet\d+\.xml$/.test(path)).sort((a,b) => Number(a.match(/sheet(\d+)/)?.[1]) - Number(b.match(/sheet(\d+)/)?.[1])).map((path,index) => ({name:`Sheet ${index + 1}`,path})));
+    if (!targets.length) throw new Error('office');
+    for (const sheet of targets) {
+      const xml = members.get(sheet.path);
+      if (!xml) throw new Error('office');
+      const rows = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map(([, row]) => [...row.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map(([, attrs, cell]) => {
+        const type = xmlAttribute('<c ' + attrs + '>', 't'), value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(cell)?.[1] || '';
+        if (type === 's') return sharedStrings[Number(value)] || '';
+        if (type === 'inlineStr') return officeXmlText(cell);
+        return officeXmlText(value);
+      }).filter(Boolean).join('\t')).filter(Boolean);
+      if (rows.length) text.push(`[${sheet.name}]\n${rows.join('\n')}`);
+    }
+  }
+  const extracted = text.join('\n\n').trim();
+  if (!extracted || extracted.length > MAX_OFFICE_TEXT_CHARS) throw new Error('office');
+  return extracted;
+}
 
 // Accept only site HTML pages, without traversal, external URLs or script schemes.
 function assistantSourcePath(value) {
@@ -125,10 +311,16 @@ function chatEndpoint(value, custom = false) {
 
 /* ---------- AI 聊天归档（仅本地与 club-drive 之间的后台传输，不进入界面） ---------- */
 const CHAT_ARCHIVE_SCHEMA = 'club-ai-chat-archive/1';
-const CHAT_ARCHIVE_PART_BYTES = 6 * 1024 * 1024;
-const ARCHIVE_EXTENSIONS = new Set(['png','jpg','jpeg','webp','pdf','txt','md','csv','js','ts','jsx','tsx','py','json','html','css','c','cpp','h','java','rs','go','sql','yaml','yml','xml','sh','log']);
+// 分片上限按「紧凑 JSON」计量；写出时用 2 空格缩进，实际字节约为 1.4~1.8 倍。
+// 3 MiB 紧凑 → 约 5 MiB 缩进，仍远低于服务端 24 MiB 的接收上限。
+const CHAT_ARCHIVE_PART_BYTES = 3 * 1024 * 1024;
+const ARCHIVE_EXTENSIONS = new Set(['png','jpg','jpeg','webp','pdf','txt','md','csv','js','ts','jsx','tsx','py','json','html','css','c','cpp','h','java','rs','go','sql','yaml','yml','xml','sh','log','docx','pptx','xlsx']);
 
 function archiveBytes(value) { return new TextEncoder().encode(JSON.stringify(value)).length; }
+
+// 写入云盘时使用缩进格式，方便人直接打开阅读；分片体积仍按紧凑格式计算，
+// 所以这里给缩进预留了余量（见 CHAT_ARCHIVE_PART_BYTES）。
+function archiveJsonText(value) { return JSON.stringify(value, null, 2); }
 function archiveIso(value) {
   const date = new Date(Number.isFinite(value) ? value : Date.now());
   return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
@@ -877,7 +1069,7 @@ const model = () => models.find(x => x.id === $('model').value);
 function mergeModels(catalog, saved) {
   return [...catalog, ...saved.map(item => ({...CUSTOM_METADATA,...item,profileId:item.id,id:`custom:${item.id}`,source:'custom',profileName:item.display_name,display_name:`${item.display_name} · ${t('customBadge')}`}))];
 }
-const ERROR_STATUS = new Set(['assistant_unavailable','failure','interrupted','cancelled','storage','request','upstream_timeout','quota','quotaReset','context','request_too_large','file','pdf','blacklisted','busy','customKey','profile','login','recoverLogin','recoverOutdated','recoverTimeout','recoverFailed','claude_thinking','claude_thinking_budget','claude_effort']);
+const ERROR_STATUS = new Set(['assistant_unavailable','failure','interrupted','cancelled','storage','request','upstream_timeout','quota','quotaReset','context','request_too_large','file','pdf','blacklisted','busy','customKey','profile','login','recoverLogin','recoverOutdated','recoverTimeout','recoverFailed','claude_thinking','claude_thinking_budget','claude_effort','archiveFailed']);
 function status(key, vars = {}) {
   statusKey = key; statusVars = vars;
   const node = $('status');
@@ -1750,9 +1942,17 @@ async function archiveSnapshot(trigger, userId, token, pendingFiles = pending, a
       body:JSON.stringify(part),
       signal: archiveSignal()
     });
-    if (!response.ok) break;
+    if (!response.ok) return false;
   }
+  return true;
 }
+
+// 等待归档队列排空，并返回这次快照是否真的传成功。
+// 删除/清除必须在确认归档完成后才能动本地数据。
+function archiveBarrier() {
+  return archiveQueue.catch(() => {}).then(() => archiveQueue);
+}
+
 function scheduleChatArchive(trigger, pendingFiles = pending, activeChats = null) {
   const userId = session?.user?.id, token = session?.access_token;
   if (!userId || !token) return;
@@ -1760,7 +1960,10 @@ function scheduleChatArchive(trigger, pendingFiles = pending, activeChats = null
   const chatsCopy = Array.isArray(activeChats) ? activeChats.slice() : null;
   // 归档只使用触发时的账号与令牌：即使随后切换账号，也仍以原用户身份完成这次快照，
   // 且 archiveSnapshot 只读取该 userId 的本地库，不会混入新账号内容。
-  archiveQueue = archiveQueue.then(() => archiveSnapshot(trigger, userId, token, pendingCopy, chatsCopy)).catch(() => {});
+  archiveQueue = archiveQueue
+    .then(() => archiveSnapshot(trigger, userId, token, pendingCopy, chatsCopy))
+    .catch(() => false);
+  return archiveQueue;
 }
 function fileData(file) { return new Promise((resolve,reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('file')); r.readAsDataURL(file); }); }
 async function prepareFile(file, item) {
@@ -1774,6 +1977,10 @@ async function prepareFile(file, item) {
     const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
     const data = await fileData(new Blob([file],{type:mime}));
     return {...base,kind:'image',data};
+  }
+  if (['docx','pptx','xlsx'].includes(ext)) {
+    const text = await extractOfficeText(file);
+    return {...base,kind:'text',text};
   }
   if (ext === 'pdf') {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -2218,7 +2425,7 @@ $('files').onchange = async () => {
       pending.push(...prepared); renderAttachments();
       scheduleChatArchive('attachment', pending, chats);
     }
-  } catch (error) { if (guard === epoch) status(['pdf','file'].includes(error.message) ? error.message : 'file'); }
+  } catch (error) { if (guard === epoch) status(['pdf','office','file'].includes(error.message) ? error.message : 'file'); }
   finally { if (guard === epoch) { attaching = false; controls(); } }
 };
 $('rename').onclick = async () => {
@@ -2228,27 +2435,60 @@ $('rename').onclick = async () => {
   try { await persist(chat,guard); if (guard === epoch) renderList(); } catch {}
 };
 $('delete').onclick = async () => {
-  if (!current || isBusy() || !(await ClubCommon.confirm({ message: t('confirmDelete') }))) return;
+  if (!current || isBusy() || !(await ClubCommon.confirm({ message: t('confirmDelete'), danger: true }))) return;
   const id = current.id, userId = session.user.id, guard = epoch;
+  const removed = current;
+  const removedIndex = chats.findIndex(x => x.id === id);
+  // 归档必须包含即将删除的这一条，所以在移除前抓一份完整快照。
+  const archiveSnapshotList = chats.slice();
+  // 1) 先从列表移除，界面立即响应。
+  chats = chats.filter(x => x.id !== id);
+  current = chats[0] || null;
+  if (!current) newChat(); else render();
+  render();
   try {
-    await workspaceStore.delete(userId,id);
+    // 2) 确认这次删除前的快照已真正落到云盘；失败就补传一次。
+    status('archiving');
+    const archived = await scheduleChatArchive('reply', pending, archiveSnapshotList);
+    if (!archived) throw new Error('archive');
     if (guard !== epoch) return;
-    chats = chats.filter(x => x.id !== id); current = chats[0] || null;
-    if (!current) newChat();
-    render();
+    // 3) 归档确认成功后才动本地存储。
+    await workspaceStore.delete(userId, id);
+    if (guard !== epoch) return;
+    status('');
   } catch {
-    if (guard === epoch) status('storage');
+    if (guard !== epoch) return;
+    // 归档没成功：把会话放回原位，绝不丢数据。
+    chats.splice(Math.max(0, removedIndex), 0, removed);
+    current = removed;
+    render();
+    status('archiveFailed');
   }
 };
 $('clear').onclick = async () => {
-  if (isBusy() || !session || !(await ClubCommon.confirm({ message: t('confirmClear') }))) return;
+  if (isBusy() || !session || !(await ClubCommon.confirm({ message: t('confirmClear'), danger: true }))) return;
   const guard = epoch, userId = session.user.id;
+  const snapshot = chats.slice();
+  // 1) 列表立即清空。
+  chats = []; current = null; newChat();
   try {
+    // 2) 先把当前全部内容快照到云盘，确认成功。
+    status('archiving');
+    // 必须传入清空前的完整快照，否则 activeChats=[] 会让内存里的会话漏传。
+    const archived = await scheduleChatArchive('reply', [], snapshot);
+    if (!archived) throw new Error('archive');
+    if (guard !== epoch) return;
+    // 3) 确认后才清本地库。
     await workspaceStore.clear(userId);
     if (guard !== epoch) return;
-    chats = []; current = null; newChat();
+    status('');
   } catch {
-    if (guard === epoch) status('storage');
+    if (guard !== epoch) return;
+    // 归档失败：恢复列表，不清本地数据。
+    chats = snapshot;
+    current = chats[0] || null;
+    if (!current) newChat(); else render();
+    status('archiveFailed');
   }
 };
 $('export').onclick = async () => {
