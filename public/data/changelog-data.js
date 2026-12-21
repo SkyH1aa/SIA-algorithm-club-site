@@ -3,6 +3,19 @@
 // fetch('data/changelog.json') 的最新数据为准。
 window.CLUB_CHANGELOG_SNAPSHOT = Object.freeze([
   {
+    "date": "2026-12-21",
+    "title": "AIChat 生图链接返回与供应商模型发现",
+    "enTitle": "AIChat image URL results and provider model discovery",
+    "items": [
+      "修复 Images /v1/images/generations 返回图片链接时工作台无法显示结果的问题；兼容从 data 数组中读取 URL 或 Base64 图片，并统一校验后回传工作台。",
+      "供应商配置新增独立图片协议，模型配置可从当前供应商拉取 /v1/models；图片链接需填写纯主机名白名单，例如 api.image2pro.top，不要填写 https:// 前缀。"
+    ],
+    "enItems": [
+      "Fix image-studio failures when Images /v1/images/generations returns a URL; accept URL or Base64 images from the data array and validate them before returning the result to the studio.",
+      "Add an independent image protocol for providers and let model configuration fetch /v1/models from the selected provider. Image URL allowlists must contain a hostname such as api.image2pro.top, without the https:// prefix."
+    ]
+  },
+  {
     "date": "2026-11-28",
     "title": "WordLab 1128：课程管理与后台工具",
     "enTitle": "WordLab 1128: course management and admin tools",
