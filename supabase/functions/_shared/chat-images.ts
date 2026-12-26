@@ -73,6 +73,54 @@ function findResult(value: unknown, config: ImageConfig): unknown {
   }
   throw new ImageError('image_upstream_format', 502);
 }
+const PROVIDER_ERROR_BYTES = 8192;
+const PROVIDER_ERROR_CHARS = 1600;
+function cleanProviderText(value: string, secrets: string[]): { text: string; truncated: boolean } {
+  let text = value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const secret of secrets.filter(Boolean)) text = text.split(secret).join('[redacted]');
+  text = text.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+\/-]+=*/gi, '[redacted authorization]');
+  text = text.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted URL]');
+  text = text.replace(/\b(api[_-]?key|access[_-]?token|secret|authorization)\b\s*[:=]\s*[^\s,;]+/gi, '$1: [redacted]');
+  text = text.replace(/\\u[0-9a-f]{4}/gi, ' ');
+  return { text: text.slice(0, PROVIDER_ERROR_CHARS), truncated: text.length > PROVIDER_ERROR_CHARS };
+}
+async function providerError(response: Response, headers: Headers): Promise<ProviderImageError> {
+  const declared = Number(response.headers.get('content-length') || 0);
+  let raw = '', size = 0, truncated = Number.isFinite(declared) && declared > PROVIDER_ERROR_BYTES;
+  try {
+    const reader = response.body?.getReader();
+    if (reader) {
+      const chunks: Uint8Array[] = [];
+      while (size < PROVIDER_ERROR_BYTES) {
+        const item = await reader.read(); if (item.done) break;
+        const take = Math.min(item.value.byteLength, PROVIDER_ERROR_BYTES - size);
+        if (take) { chunks.push(item.value.subarray(0,take)); size += take; }
+        if (take < item.value.byteLength) { truncated = true; await reader.cancel(); break; }
+      }
+      if (size === PROVIDER_ERROR_BYTES && !truncated) { truncated = true; await reader.cancel(); }
+      const bytes = new Uint8Array(size); let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; }
+      raw = new TextDecoder().decode(bytes);
+    }
+  } catch { raw = ''; }
+  let message = '';
+  if (/\bjson\b/i.test(response.headers.get('content-type') || '')) {
+    try {
+      const parsed = JSON.parse(raw);
+      const err = parsed && typeof parsed === 'object' ? (parsed as Json).error : undefined;
+      if (typeof err === 'string') message = err;
+      else if (err && typeof err === 'object' && !Array.isArray(err)) {
+        const value = err as Json;
+        message = [value.message, value.type, value.code].filter(x => typeof x === 'string').join(' · ');
+      }
+      if (!message && typeof (parsed as Json)?.message === 'string') message = String((parsed as Json).message);
+    } catch { message = ''; }
+  } else if (/^text\/plain(?:;|$)/i.test(response.headers.get('content-type') || '')) message = raw;
+  if (!message) message = 'Provider returned an error response';
+  const secrets = [...headers.values()].filter(Boolean).flatMap(value => value.startsWith('Bearer ') ? [value.slice(7), value] : [value]);
+  const clean = cleanProviderText(message, secrets);
+  return { status: response.status, body: clean.text || 'Provider returned an error response', truncated: truncated || clean.truncated };
+}
 export async function generateImage(args: { config:ImageConfig; baseUrl:string; modelKey:string; input:ImageInput; headers:Headers; signal:AbortSignal; validateUrl:(value:string)=>Promise<string> }): Promise<ImageMedia> {
   const { config:c, input, signal } = args;
   const root = args.baseUrl.replace(/\/(?:responses|response|chat\/completions|images\/generations|images\/edits)$/i,'').replace(/\/$/,'');
@@ -96,7 +144,7 @@ export async function generateImage(args: { config:ImageConfig; baseUrl:string; 
     headers.set('content-type','application/json'); body = JSON.stringify(data);
   }
   const response = await fetch(endpoint, { method:'POST', headers, body, signal, redirect:'error' });
-  if (!response.ok) throw new ImageError('image_upstream', 502);
+  if (!response.ok) throw new ImageError('image_upstream', 502, await providerError(response, headers));
   const bytes = await readImageResponse(response, 24 * 1024 * 1024, signal);
   let result: unknown;
   try { result = findResult(JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes)), c); } catch (e) { if (e instanceof ImageError) throw e; throw new ImageError('image_upstream_format',502); }

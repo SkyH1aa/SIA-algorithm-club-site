@@ -49,3 +49,17 @@ for (const name of ['club-chat-schema.sql', 'site-service-control.sql']) {
     console.log(`Copied complete ${name} for Dashboard SQL Editor`);
   }
 }
+
+// Keep the small Dashboard migration in sync with the canonical main SQL.
+const mainSql = fs.readFileSync(path.join(root, 'supabase/club-chat-schema.sql'), 'utf8').replace(/\r\n/g, '\n');
+const openCodeSql = mainSql.match(/-- BEGIN CHAT OPENCODE UPDATE[\s\S]*?-- END CHAT OPENCODE UPDATE/)?.[0];
+if (!openCodeSql) throw new Error('Missing OpenCode provider migration in main SQL');
+const openCodeOutput = '-- Generated from supabase/club-chat-schema.sql. Requires an existing Chat installation.\n' + openCodeSql + '\n';
+const openCodeDestination = path.join(root, 'docs/chat-deployment/chat-opencode-provider-update.sql');
+if (check) {
+  if (fs.readFileSync(openCodeDestination, 'utf8').replace(/\r\n/g, '\n') !== openCodeOutput) throw new Error('OpenCode Dashboard migration is stale');
+  console.log('PASS OpenCode Dashboard migration matches main SQL');
+} else {
+  fs.writeFileSync(openCodeDestination, openCodeOutput);
+  console.log('Built chat-opencode-provider-update.sql');
+}

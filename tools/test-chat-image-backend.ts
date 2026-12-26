@@ -8,7 +8,7 @@ const provider={id:pid,name:'mock',label:'Mock',base_url:'https://api.example.co
 const model={id:mid,provider_id:pid,model_key:'image',display_name:'Image',introduction:null,context_window:4096,max_output_tokens:100,default_max_output_tokens:100,reasoning_efforts:[],default_reasoning_effort:null,claude_thinking:{mode:'omit'},supports_images:false,supports_pdf:false,preserve_reasoning:false,enabled:true,visibility:'all',purpose:'image',image_config:{}};
 const quota={global:{remaining:10},user:{remaining:10},blacklisted:false};
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b9sAAAAASUVORK5CYII=';
-const calls:string[]=[], bodies:Record<string,unknown>[]=[]; let claimed=false, archiveFail=false, finishFail=false, finishFailures=0;
+const calls:string[]=[], bodies:Record<string,unknown>[]=[]; let claimed=false, archiveFail=false, finishFail=false, finishFailures=0, providerStatus=200;
 let abortOnArchive: AbortController | undefined;
 let mediaUrl: string | undefined;
 const oldFetch=globalThis.fetch, oldDns=Deno.resolveDns;
@@ -22,13 +22,14 @@ globalThis.fetch = async (url,init) => {
   if(path.endsWith('/chat_models')) return response([model]);
   if(path.includes('/rpc/')) {
     const name=path.split('/').pop()!; const body=JSON.parse(String(init?.body)); bodies.push({name,...body});
+    if(name==='chat_image_status_get') return response({allowed:true,slots:[{slot:0,status:'failed',error_code:'timeout'}],quota:{global:{used:0}}});
     if(name==='chat_image_quota_get') return response(quota);
     if(name==='chat_image_claim') { if(claimed) return response({allowed:false,code:'slot_unavailable',quota}); claimed=true; }
     if(name==='chat_image_finish' && (finishFail || finishFailures > 0)) { if (finishFailures > 0) finishFailures--; return response({},503); }
     return response({allowed:true,quota});
   }
   if(path==='/functions/v1/club-drive') { abortOnArchive?.abort(); return response({ok:!archiveFail},archiveFail?503:200); }
-  if(u.hostname==='api.example.com') return response({created:Date.now(),data:[{}, mediaUrl ? {url:mediaUrl} : {b64_json:png}]});
+  if(u.hostname==='api.example.com') return providerStatus===200?response({created:Date.now(),data:[{}, mediaUrl ? {url:mediaUrl} : {b64_json:png}]}):new Response(JSON.stringify({error:{message:'mock provider rejected request key test-secret',code:'bad_request'}}),{status:providerStatus,headers:{'content-type':'application/json'}});
   if(['cdn.example.com','8.8.8.8'].includes(u.hostname)) return new Response(Uint8Array.from(atob(png),c=>c.charCodeAt(0)),{headers:{'content-type':'image/png'}});
   throw new Error(`unexpected ${u}`);
 };
@@ -38,12 +39,18 @@ try {
   let response=await request({action:'image_catalog'}); let value=await response.json(); assert.equal(value.models.length,1); assert(!('media_hosts' in value.models[0].image_config));
   response=await request({action:'catalog'}); value=await response.json(); assert.equal(value.models.length,0);
   assert.equal((await request({action:'respond',model_id:mid,input:[]})).status,400);
+  assert.equal((await request({action:'image_status',request_id:rid,unexpected:true})).status,400);
   response=await request({action:'image_begin',...payload,count:1}); assert.equal(response.status,200);
   const begin=bodies.find(x=>x.name==='chat_image_begin')!; assert.equal(String(begin.p_fingerprint).length,64); assert(!JSON.stringify(begin.p_audit).includes('draw'));
   response=await request({action:'image_generate',...payload,slot:0}); value=await response.json(); assert.equal(response.status,200); assert.equal(value.image.mime,'image/png'); assert.equal(value.archive.ok,true);
   assert(calls.indexOf('/rest/v1/rpc/chat_image_claim') < calls.indexOf('/rest/v1/rpc/chat_image_dispatch'));
   assert.equal(bodies.find(x=>x.name==='chat_image_claim')!.p_fingerprint,begin.p_fingerprint);
   assert.equal((await request({action:'image_generate',...payload,slot:0})).status,409);
+  response=await request({action:'image_status',request_id:rid});value=await response.json();assert.equal(value.slots[0].status,'failed');
+  claimed=false; providerStatus=400;
+  response=await request({action:'image_generate',...payload,slot:0});value=await response.json();
+  assert.equal(response.status,502);assert.equal(value.provider_error.status,400);assert.match(value.provider_error.body,/bad_request/);assert.doesNotMatch(value.provider_error.body,/test-secret/);
+  assert.equal(bodies.at(-1)!.p_status,'failed');providerStatus=200;
   claimed=false; finishFailures=1; abortOnArchive=new AbortController();
   const beforeFinishes=bodies.filter(x=>x.name==='chat_image_finish').length;
   const beforeDispatches=calls.filter(x=>x==='/rest/v1/rpc/chat_image_dispatch').length;

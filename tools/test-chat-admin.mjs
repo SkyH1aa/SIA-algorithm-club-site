@@ -646,7 +646,7 @@ const translatedCopy = new Map();
       node(id).options.forEach((option, index) => { option.text = sandbox.window.ClubI18n.t(optionKeys[index]); });
     }
     node('providerBaseUrl').title = sandbox.window.ClubI18n.t('chatAdmin.baseUrlHelp');
-    for (const id of ['providerApiProtocolHelp', 'modelApiProtocolHelp', 'modelClaudeThinkingHelp']) {
+    for (const id of ['providerApiProtocolHelp', 'providerOpenCodeHelp', 'modelApiProtocolHelp', 'modelClaudeThinkingHelp']) {
       const tag = [...html.matchAll(/<p\b[^>]*id="([^"]+)"[^>]*data-i18n="([^"]+)"/g)].find(match => match[1] === id);
       assert(tag, `Help must be linked to a translation: ${id}`);
       node(id).textContent = sandbox.window.ClubI18n.t(tag[2]);
@@ -730,7 +730,7 @@ const translatedCopy = new Map();
       assert.equal(node('modelApiProtocolHelp').textContent, dictionaries[lang].chatAdmin.modelApiProtocolHelp);
       assert.equal(node('providerBaseUrl').title, dictionaries[lang].chatAdmin.baseUrlHelp);
     }
-    const savedProvider = {...provider, label: 'Unsaved provider label', base_url: urlDraft, api_protocol: protocol, image_protocol: 'auto'};
+    const savedProvider = {...provider, label: 'Unsaved provider label', base_url: urlDraft, api_protocol: protocol, image_protocol: 'auto', is_opencode: false, opencode_session_id: null};
     const beforeSave = calls.length;
     reply('save_provider', {}); refreshReplies(savedProvider);
     submit('providerForm'); await settleProxy();
@@ -742,6 +742,46 @@ const translatedCopy = new Map();
   }
   providerClick();
   node('providerApiProtocol').value = 'invalid';
+  // Provider routing settings roundtrip and survive language changes as drafts.
+  node('providerApiProtocol').value = 'responses';
+  assert.equal(node('providerOpenCodeSessionField').hidden, true);
+  node('providerIsOpenCode').checked = true;
+  node('providerIsOpenCode').listeners.change();
+  assert.equal(node('providerOpenCodeSessionField').hidden, false);
+  assert.equal(node('providerOpenCodeSession').disabled, false);
+  node('providerOpenCodeSession').value = 'club-session.1';
+  for (const lang of ['zh', 'en']) {
+    language = lang; windowListeners.get('club:langchange')();
+    assert.equal(node('providerOpenCodeSession').value, 'club-session.1');
+    assert.equal(node('providerIsOpenCode').checked, true);
+    assert.equal(node('providerOpenCodeHelp').textContent, dictionaries[lang].chatAdmin.openCodeHelp);
+  }
+  const savedOpenCode = {...provider, label: 'Unsaved provider label', api_protocol: 'responses', image_protocol: 'auto', is_opencode: true, opencode_session_id: 'club-session.1'};
+  reply('save_provider', {}); refreshReplies(savedOpenCode);
+  const beforeOpenCode = calls.length;
+  submit('providerForm'); await settleProxy();
+  assert.deepEqual(calls[beforeOpenCode], {action: 'save_provider', ...savedOpenCode});
+  assert.equal(node('providerIsOpenCode').checked, false);
+  assert.equal(node('providerOpenCodeSession').value, '');
+  assert.equal(node('providerOpenCodeSession').disabled, true);
+  providerClick();
+  assert.equal(node('providerIsOpenCode').checked, true);
+  assert.equal(node('providerOpenCodeSession').value, 'club-session.1');
+  node('providerOpenCodeSession').value = 'bad session';
+  const beforeBadSession = calls.length;
+  submit('providerForm');
+  assert.equal(calls.length, beforeBadSession);
+  assert.equal(run("messages.get('providerMessage').key"), 'openCodeSessionInvalid');
+  node('providerIsOpenCode').checked = false; node('providerIsOpenCode').listeners.change();
+  assert.equal(node('providerOpenCodeSession').disabled, true);
+  const disabledOpenCode = {...savedOpenCode, is_opencode: false, opencode_session_id: null};
+  reply('save_provider', {}); refreshReplies(disabledOpenCode);
+  const beforeDisable = calls.length;
+  submit('providerForm'); await settleProxy();
+  assert.deepEqual(calls[beforeDisable], {action: 'save_provider', ...disabledOpenCode}, 'Hidden invalid draft must not block disabling OpenCode');
+  providerClick();
+  node('providerApiProtocol').value = 'invalid';
+  console.log('PASS OpenCode provider opt-in, session prefix save/edit/reset, validation and bilingual draft preservation');
   const beforeInvalid = calls.length;
   submit('providerForm');
   assert.equal(calls.length, beforeInvalid, 'Invalid enum must be rejected before requesting');

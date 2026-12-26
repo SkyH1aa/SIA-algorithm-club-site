@@ -2,11 +2,36 @@
 
 此目录包含 Chat 多协议支持、供应商独立图片协议与生图配置、供应商模型发现、已撤销代理路由/密钥彻底删除、usage90day 及 Mingshen Harness 下载配置所需的完整后端文件。执行网页部署不需要安装或运行 PowerShell、Supabase CLI、Deno 或构建命令；维护者已生成可全文粘贴的文件。SQL 和函数操作在 Supabase 网页 Dashboard 完成，静态前端另按网站原有方式发布。
 
+## 本次修复：代码框复制按钮与 OpenCode 会话
+
+本节用于已有 AIChat 的本次增量更新。代码框现在把长行限制在代码正文内横向滚动，复制按钮留在代码框工具栏。供应商表单新增“此供应商为 OpenCode”与可选 Session ID 前缀；后端为 OpenCode 请求补充 `x-opencode-session` 和本站 `User-Agent`。同一用户的同一对话在续聊、重试、编辑重发和压缩时保持会话标识，新建对话会生成另一标识。直接使用 `opencode.ai` 的已有供应商自动识别；中转域名需要手动勾选。这个选项用于供应商管理中的文字 Chat 与小Bru助手，不扩展“对外 API 代理”和“私人自定义模型”的配置。
+
+按 **SQL → chat 函数 → GitHub Desktop 推送前端 → 网站配置与验证** 更新：
+
+1. 在 Supabase 项目的 **SQL Editor → New query**，打开本目录 [chat-opencode-provider-update.sql](chat-opencode-provider-update.sql)，复制全文、粘贴并点击 **Run**。这份增量脚本仅补充供应商的两个 OpenCode 字段、校验约束和注释，可重复执行，保留现有供应商、密钥引用和对话额度。前提是已有当前 Chat 基础结构；若这次还要首次上线下方生图等尚未部署的功能，请按对应小节执行新版完整 [club-chat-schema.sql](club-chat-schema.sql)，它已经包含这次的两列，无需再单独执行增量脚本。
+2. 打开 **Edge Functions → chat → Code → index.ts**，把本目录 [chat-dashboard-index.ts](chat-dashboard-index.ts) 的**全部内容**替换进去，点击 **Deploy updates** 并等待成功。共享代码已打包，无需另外建 `_shared` 文件。只完成本次两项修复无需重新部署 `chat-api-proxy` 或 `club-drive`，保留已有函数鉴权、Secrets 和 CORS 设置。网页更新函数的方式见 [Supabase 官方说明](https://supabase.com/docs/guides/functions/quickstart-dashboard)。
+3. 打开 **GitHub Desktop**，选择 `SIA-algorithm-club-site` 和网站实际发布的分支，在 **Changes** 核对改动。填写提交说明（例如 `Fix AIChat code toolbar and OpenCode sessions`），点击 **Commit to 当前分支**，再点 **Push origin**。等待网站原有的托管发布流程完成；GitHub 推送不会替代前两步的 Supabase 操作。前端应包含本次 `chat.css`、`chat.js`、`chat-file-bundle.js`、`chat-admin.html`、`chat-admin.js`、`chat-admin-i18n.js`，以及版本化脚本同步更新的 HTML 引用和 `asset-versions.json`；建议一起提交这些配套文件，避免只推一个脚本留下旧缓存。工作区中若还有此前计划一起发布的生图等改动，按相应功能小节检查依赖后一起推送。预生成文件已在仓库，无需你手动运行构建命令。操作对应 [GitHub Desktop 官方提交与推送说明](https://docs.github.com/en/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop)。
+4. 网站更新后，用超级管理员账号打开 `public/chat-admin.html` → **供应商**，编辑 OpenCode 供应商，按下表保存。模型继续使用供应商实际支持的 model ID；此更新不会自动改动你的线上供应商或模型。保存配置本身不调用供应商。
+
+| 配置项 | 此端点的填写方式 |
+| --- | --- |
+| 基础 URL | `https://opencode.ai/inference/go/openai/v1` |
+| Chat 协议 | 可显式选 **Chat Completions**，请求地址为上述 URL 加 `/chat/completions`；若原有 **Responses** 已可用，也可保留 |
+| 认证头 | `authorization`；后端自动加 `Bearer` |
+| Supabase Secret 名称 | 保留已经存放该供应商 Key 的现有 `CHAT_KEY_*` 名称；真实 Key 仍在 Edge Functions → Secrets |
+| 此供应商为 OpenCode | 勾选；直连域名也会自动识别，中转域名依赖此勾选 |
+| OpenCode Session ID 前缀 | 推荐留空自动生成；或填 `sia-chat` 等自定前缀，允许 1–80 位 ASCII 字母、数字、`. _ : -`，以字母或数字开头 |
+
+前缀不是要求你从 OpenCode 控制台获取的登录 Session。本站自动追加按供应商、用户和本地对话隔离的标识，最终请求头形如 `sia-chat-<对话标识>`，无需手工为每个对话创建 Session ID。不要在该字段填 API Key。OpenCode 官方要求每个对话有稳定会话头并使用客户端自己的 User-Agent，API 路径支持 Responses 与 Chat Completions，见 [OpenCode Go 会话要求](https://opencode.ai/docs/console/go/#where-can-i-use-it) 与 [API 基础地址](https://opencode.ai/docs/console/harnesses#base-urls)。
+
+最后在网站按 **Ctrl+F5** 刷新，确认供应商编辑后能回读勾选和前缀。生成一段带长行的代码，在 100% 页面缩放下检查“复制”可见、横向滚动仅发生在代码正文；再在同一个 OpenCode 对话中续聊并检查不再报 `missing_session_id`，新建另一对话也应正常。真实测试会消耗你的供应商额度，请按自己的额度安排；本次开发验证使用本地模拟请求，未操作生产 SQL、部署、真实 OpenCode 调用或 GitHub 提交/推送。
+
 ## 文件对应关系
 
 | 本目录文件 | 粘贴位置 |
 | --- | --- |
 | `club-chat-schema.sql` | SQL Editor → 新建查询 → 全文粘贴 → Run，Chat 数据库更新使用 |
+| `chat-opencode-provider-update.sql` | 已有当前 Chat 安装只升级 OpenCode 会话时，SQL Editor 全文执行；完整主 SQL 已包含该增量 |
 | `site-service-control.sql` | SQL Editor → 新建查询 → 全文粘贴 → Run，Mingshen Harness 下载配置先执行此脚本 |
 | `chat-dashboard-index.ts` | Edge Functions → `chat` → Code → `index.ts`，全文替换后 Deploy updates |
 | `chat-api-proxy-dashboard-index.ts` | Edge Functions → `chat-api-proxy` → Code → `index.ts`，全文替换后 Deploy updates |
@@ -18,7 +43,7 @@
 
 `site-service-control.sql` 同样是完整真源 `supabase/site-service-control.sql` 的同步副本，两条路径只执行其中一份。它与 Chat SQL 是不同脚本，不能用 Chat SQL 代替；仅上线 Mingshen Harness 下载配置不需要额外执行 Chat SQL。站点脚本幂等新增默认空的下载字段与专用读写 RPC，重复执行不会重置已有下载地址或服务设置，不要删除重建配置表。
 
-维护者更新真源后运行 `node tools/build-chat-dashboard-bundles.mjs`，统一重建三份函数 bundle 和两份 SQL 副本，再运行 `node tools/build-chat-dashboard-bundles.mjs --check` 核对。副本不是独立修改入口；这些命令只生成或校验本地文件，不会部署。
+维护者更新真源后运行 `node tools/build-chat-dashboard-bundles.mjs`，统一重建三份函数 bundle、两份完整 SQL 副本和 OpenCode 增量 SQL，再运行 `node tools/build-chat-dashboard-bundles.mjs --check` 核对。副本不是独立修改入口；这些命令只生成或校验本地文件，不会部署。
 
 ## AIChat Office 附件（DOCX/PPTX/XLSX）
 
@@ -36,11 +61,11 @@
 2. 发布本轮所有前端及版本化引用，至少包括 `chat-images.html`、`chat-images.css`、`chat-images.js`、`chat-images-core.js`、`chat-images-store.js`、`chat-images-i18n.js`、重建的 `chat-images-file-bundle.js`、Chat 入口与管理页 HTML/CSS/JS/i18n、相关共享资源及 Service Worker。`file://` 包不消除认证、存储和 Origin 限制；离线壳不提供离线生成，认证接口和图片结果不缓存。
 3. 动态超级管理员在 Chat 管理页配置 provider 与 **用途为 image 的 model**，填写供应商真实 model ID、启用状态、成员可见范围及 image 配置；文本 Chat/助手只使用 `chat` 用途，生图只使用 `image` 用途，猜 UUID 不能跨用途或越权调用。图片输入能力 `supports_images` 指的是聊天附件，不等同生图模型。供应商凭据只填写 `CHAT_KEY_*` Secret 名称。按供应商实际接口选择 images、responses、chat 或 custom 的请求格式及能力（尺寸、质量、参考图、透明背景、单批上限等），不要假定所有供应商支持。
 4. 地址须为公网 HTTPS 且符合服务端校验。可用供应商精确 endpoint，或版本根 `/v1` 按所选格式追加 `/images/generations`、`/responses` 或 `/chat/completions`；provider 的独立图片协议选 `images_generations` 时，非 custom 图片模型固定走 Images `/v1/images/generations`，不改变文字 Chat 的 `api_protocol`。图片返回格式 `response_format` 可选 `url` 或 `b64_json`，默认 `b64_json`；服务端会在上游 `data` 项中寻找第一个可用图片结果，经过图片校验后统一回传 Base64 供工作台预览/下载。模型表单的“从当前供应商拉取模型”只提交 provider ID，由服务端读该供应商配置与 Secret 后调用 `/v1/models`；响应只返回规范化的模型 ID/name，不接收浏览器 URL/Key，也不会自动保存。编辑图片可单独配置 edit endpoint。生图 Responses 兼容供应商**明确配置的单数 `/v1/response`**，会原样请求，不自动改成复数；这不改变下文普通文本 Chat/对外代理仅支持标准复数 `/responses` 的规则。自定义 URL、返回路径/字段映射均须按实际供应商核实，不能据此声称兼容所有接口。若使用图片 URL 返回，必须在模型 `media_hosts` 明确添加允许抓取的 HTTPS hostname；图片抓取不转发供应商认证头、不跟随重定向，并校验公网 DNS、图片格式/尺寸与响应体积。DNS 预检与实际 fetch 之间仍有 DNS rebinding 残余窗口，当前运行时不能固定连接到已验证地址，故不能声称风险完全消除。优先使用 Base64 图像结果。
-5. 在生图额度区设置全站每日与成员默认每日按张上限，必要时按 UUID 配个人覆盖。两项默认均为 **0（禁止生成）**，`null` 为不限；每天北京时间 00:00 重置。它独立于聊天 token 日/周/月额度，不是金额硬上限。批量先按张预留，逐张请求，成功按张计数；未派发而取消的可释放，已派发后失败、超时、取消或结算不明为 `uncertain`，保守占用，不自动重试或退款。超管必须核对上游账单/实际结果后，带说明逐槽人工确认生成 0 或 1 张，不能仅凭断线认定未收费。
+5. 在生图额度区设置全站每日与成员默认每日按张上限，必要时按 UUID 配个人覆盖。两项默认均为 **0（禁止生成）**，`null` 为不限；每天北京时间 00:00 重置。它独立于聊天 token 日/周/月额度，不是金额硬上限。批量先按张预留，逐张请求，成功按张计数；供应商明确 4xx 拒绝会立即失败并释放本站额度。已派发但超时、断线或结算不明的请求最多占额 10 分钟，再自动转为失败并释放本站额度；这不代表供应商没有生成或计费，不能作为供应商账单证明。SQL 每次准入也会惰性结算到期槽位，并由 pg_cron 每分钟执行 `select public.chat_image_expire();`；若 pg_cron 无法启用，需设置外部每分钟调度。供应商 HTTP 错误详情仅在当前页面显示有界脱敏文本，不留在审计或本机历史。工作台每分钟查询在途批次状态以更新本地历史。
 
 提示词最多 12000 字符；每批最多 10 张且受模型配置限制；参考图最多 4 张、单张 5 MiB；生成图片单张最多 16 MiB，PNG/JPEG/WebP，最大边 4096、最多 16777216 像素且可被模型配置收紧；请求体上限 32 MiB、读取限时 10 秒，上游约 80 秒与整次约 110 秒限制以及平台限制均可能更早终止。供应商账单与自身限额才是费用核对依据，取消不保证上游停止。
 
-生成记录及**真实图片 Blob**按账号保存在本机 IndexedDB，提示词、参考图与生成图也经 `club-drive` 留档至社团 123 云盘 `Chatdata/<用户目录>/images/`，二进制按哈希保存，JSON 为快照；仅删除本机不删除云盘。留档受存储、网络、权限与配额影响，失败显示待留档并可重试，不应承诺必达或跨设备自动恢复。服务端也尝试留档；敏感内容不应提交。生图管理统计窗口为最近 90 天，**只是统计/查询窗口，不自动删除生图记录、额度历史或云盘文件**；下文历史文本 Chat usage 的 pg_cron 物理清理是独立策略，不能套用到生图。
+生成记录及**真实图片 Blob**按账号保存在本机 IndexedDB，提示词、参考图与生成图也经 `club-drive` 留档至社团 123 云盘 `Chatdata/<用户目录>/images/`，二进制按哈希保存，JSON 为快照；仅删除本机不删除云盘；删除本机不依赖云盘在线，尚未完成留档的内容删除后无法再从此浏览器自动重试。留档受存储、网络、权限与配额影响，失败显示待留档并可重试，不应承诺必达或跨设备自动恢复。服务端也尝试留档；敏感内容不应提交。生图管理统计窗口为最近 90 天，**只是统计/查询窗口，不自动删除生图记录、额度历史或云盘文件**；下文历史文本 Chat usage 的 pg_cron 物理清理是独立策略，不能套用到生图。
 
 上线后先用 mock 核对隔离、额度、媒体及留档，再在获得单独费用授权后进行最小真实生图并核对供应商账单、图片和 123 盘；本文不声明已经在线执行 SQL、部署、调用真实供应商或确认真实云盘留档。
 

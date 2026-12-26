@@ -4,6 +4,12 @@
 
 成员页、管理页、Edge Function、Chat SQL 和本地 mock 均已实现。本次只完成本地开发检查和文档核对：没有部署 Edge Function、执行线上 SQL、调用供应商、提交或 push。上线付费验收需要站点所有者自行授权并执行。
 
+## 代码框复制按钮与 OpenCode 会话更新
+
+本次修复代码长行挤出复制按钮的问题，并给供应商增加 OpenCode 勾选与可选 Session ID 前缀。直接配置 `https://opencode.ai/inference/go/openai/v1` 时自动识别域名；中转供应商可手动开启。文字 Chat 与小Bru助手的生成、续聊、重试和压缩统一携带稳定的 `x-opencode-session` 及本站 User-Agent；不同用户、供应商或新对话使用不同标识。
+
+你使用 **Supabase 网页手动部署 + GitHub Desktop 手动推送** 的步骤已集中在 [本次增量更新指南](chat-deployment/README.md#本次修复代码框复制按钮与-opencode-会话)：已有当前 Chat 安装先在 SQL Editor 全文执行 [OpenCode 增量 SQL](chat-deployment/chat-opencode-provider-update.sql)，再用 [chat 网页部署文件](chat-deployment/chat-dashboard-index.ts) 全文替换并部署 `chat`，最后通过 GitHub Desktop 提交并 Push origin 发布前端。生成文件已备好，不需要本地 CLI 或构建；仅本次修复不用重部署 `chat-api-proxy` / `club-drive`。若同时上线尚未部署的生图等功能，按对应小节先执行包含该增量的完整主 SQL。
+
 ## Office 附件：DOCX / PPTX / XLSX
 
 AIChat 与小Bru助手现可选择 `.docx`、`.pptx`、`.xlsx` 文件。浏览器在本机读取 DOCX 段落、PPTX 幻灯片文本和 XLSX 工作表单元格，再作为普通 `input_text` 连同文件名发给所选模型；不是把 OOXML 原文件交给模型原生解析，也不保证保留表格格式、图表、公式或嵌入图片。加密／损坏文件、旧版 `.doc`／`.ppt`、超大解压结果与超过提取文本上限的文件会拒绝。支持范围和单次限制显示在页面隐私说明中。
@@ -26,11 +32,11 @@ AIChat 与小Bru助手现可选择 `.docx`、`.pptx`、`.xlsx` 文件。浏览�
 
 生图 endpoint 可使用实际精确地址，或从 `/v1` 根按格式构造 `/images/generations`、`/responses`、`/chat/completions`；当 provider 图片协议选择 `images_generations` 时，非 custom 图片模型固定按 Images API 构造 `/v1/images/generations`，不改变同一 provider 的文字 Chat 协议。Images 请求支持配置 `response_format=url` 或 `b64_json`，默认推荐 Base64；会从 `data` 数组中选取第一个可用的 `b64_json` 或 `url`，并统一校验后返回工作台。参考图编辑可配置单独 endpoint。供应商需要单数 `/v1/response` 时，生图 Responses 的精确地址会原样使用；这只适用于生图路径，后文普通文本 Chat 和对外代理仍不支持单数 `/response`。远程图片只从管理员配置的 `media_hosts` HTTPS 主机白名单抓取，禁止重定向且不转发供应商认证头；还会校验公网 DNS、图片内容/尺寸并限制读取体积。DNS 预检和实际 fetch 之间仍有 DNS rebinding 残余窗口，当前运行时尚不能固定实际连接到已验证的地址，因此不能声称该窗口已完全消除。不同供应商格式与参数不可凭名称推断，真实兼容性需经授权验证。
 
-生图额度独立于文本 token：全站每日与用户默认每日按张额度初始均为 **0**（禁止），可按 UUID 覆盖，`null` 不限；以北京时间 00:00 为日界。批量预留后逐张请求，已派发的失败、取消、超时、掉线或结算不明可能为 `uncertain`，保守占额、不自动重试或退款；停止不保证供应商停止或免费。超管核对实际结果和账单后，可按请求槽位附说明确认 0 或 1 张。按张额度不是费用硬上限。
+生图额度独立于文本 token：全站每日与用户默认每日按张额度初始均为 **0**（禁止），可按 UUID 覆盖，`null` 不限；以北京时间 00:00 为日界。批量预留后逐张请求，确认供应商 4xx 拒绝时立即记为失败并释放本站额度。超时、断线或结算不明的已派发请求最多保留 10 分钟，之后按 `timeout` 自动失败并释放本站额度；Supabase 的 pg_cron 每分钟扫描一次，若项目无法启用 pg_cron，必须配置外部每分钟执行 `select public.chat_image_expire();`。工作台每分钟同步服务端槽位状态。此自动释放只释放本站的次数，不会撤销供应商已经产生的费用，供应商拒绝响应也不应直接作为账单证明。停止不保证供应商停止或免费。供应商 HTTP 错误会在当前页面临时显示经过脱敏、限制长度的状态码与错误详情，不写入数据库审计或本机历史。超管仍可核对审计与账单。按张额度不是费用硬上限。
 
 限制包括提示词最多 12000 字符、每批最多 10 张且受模型配置收紧、参考图最多 4 张且每张不超过 5 MiB、生成图每张不超过 16 MiB；图片仅 PNG/JPEG/WebP，最大边 4096、最多 16777216 像素，模型可进一步收紧。请求体最多 32 MiB、读取最多 10 秒，上游约 80 秒、整个 action 约 110 秒，平台可能更早中止。
 
-提示词、参考图和生成的**真实图片 Blob**按账号保存在浏览器 IndexedDB，同时经 `club-drive` 尝试上传社团 123 云盘 `Chatdata/<用户目录>/images/`，二进制按哈希存储、JSON 留快照；删除本机记录不会删除云盘。留档失败会待重试，实际成功取决于网络、存储权限和配额；云盘不是自动跨设备恢复功能。生图 90 天仅为统计/查询窗口，**不会因此删除生图审计、额度记录或云盘文件**；第 9 节的文本 Chat usage 物理清理策略独立存在，不适用于生图。
+提示词、参考图和生成的**真实图片 Blob**按账号保存在浏览器 IndexedDB，同时经 `club-drive` 尝试上传社团 123 云盘 `Chatdata/<用户目录>/images/`，二进制按哈希存储、JSON 留快照；删除本机记录不会删除云盘。删除本机记录不依赖云盘在线；尚未完成留档的内容删除后无法再从此浏览器自动重试。留档失败会待重试，实际成功取决于网络、存储权限和配额；云盘不是自动跨设备恢复功能。生图 90 天仅为统计/查询窗口，**不会因此删除生图审计、额度记录或云盘文件**；第 9 节的文本 Chat usage 物理清理策略独立存在，不适用于生图。
 
 先执行本地 mock、隔离及存储测试；只有获得明确费用授权后才做最小真实生成，并同时核对图片、上游账单与 123 云盘。此文档不代表线上 SQL、部署、真实供应商调用或真实云盘验证已完成。更具体的网页部署步骤见 [网页部署说明](chat-deployment/README.md)。
 

@@ -37,6 +37,18 @@ alter table public.chat_providers drop constraint if exists chat_providers_image
 alter table public.chat_providers add constraint chat_providers_image_protocol_check
   check (image_protocol in ('auto', 'images_generations'));
 
+-- BEGIN CHAT OPENCODE UPDATE
+-- Additive and safe to repeat for existing provider configurations.
+alter table public.chat_providers add column if not exists is_opencode boolean not null default false;
+alter table public.chat_providers add column if not exists opencode_session_id text;
+alter table public.chat_providers drop constraint if exists chat_providers_opencode_session_check;
+alter table public.chat_providers add constraint chat_providers_opencode_session_check
+  check (opencode_session_id is null or (char_length(opencode_session_id) between 1 and 80
+    and opencode_session_id !~ '[^A-Za-z0-9._:-]' and opencode_session_id ~ '^[A-Za-z0-9]'));
+comment on column public.chat_providers.is_opencode is 'Send OpenCode conversation routing headers; direct opencode.ai URLs are also detected.';
+comment on column public.chat_providers.opencode_session_id is 'Optional x-opencode-session prefix, combined with a per-user, per-conversation hash.';
+-- END CHAT OPENCODE UPDATE
+
 -- 删除采用墓碑而非物理删除：chat_usage 对 provider/model 是 on delete restrict，
 -- 物理删除会被历史用量挡住，也会让审计记录失去引用。墓碑行保留 id 与名称，
 -- 但不再出现在管理列表、catalog 和任何可用性判断中，且不可复活。
@@ -1539,8 +1551,9 @@ alter table public.chat_image_slots enable row level security;
 revoke all on public.chat_image_settings,public.chat_image_users,public.chat_image_requests,public.chat_image_slots from public,anon,authenticated;
 grant select,insert,update,delete on public.chat_image_settings,public.chat_image_users,public.chat_image_requests,public.chat_image_slots to service_role;
 
--- Every mutating operation takes the same global then user lock. Expiry is lazy,
--- under that lock: only never-claimed slots are refundable.
+-- Every mutating operation takes the same global then user lock. Expiry is lazy
+-- under that lock and also reaped every minute; queued and stale dispatched slots
+-- release their reservation after ten minutes.
 create or replace function public.chat_image_lock(p_user_id uuid)
 returns void language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
@@ -1551,8 +1564,8 @@ begin
     perform 1 from public.chat_image_users where user_id=p_user_id for update;
   end if;
   update public.chat_image_slots s set
-    status=case when s.status='queued' and s.claimed_at is null then 'cancelled' else 'uncertain' end,
-    finished_at=clock_timestamp(),error_code='expired'
+    status=case when s.status='queued' and s.claimed_at is null then 'cancelled' else 'failed' end,
+    finished_at=clock_timestamp(),error_code=case when s.status='queued' and s.claimed_at is null then 'expired' else 'timeout' end
     where s.status in ('queued','running','dispatched') and (s.expires_at<=clock_timestamp()
       or (s.status='queued' and s.claimed_at is null and exists (
         select 1 from public.chat_image_requests r where r.request_id=s.request_id
@@ -1662,7 +1675,7 @@ begin
   insert into public.chat_image_requests(request_id,user_id,model_id,count,fingerprint,audit,day_start)
     values(p_request_id,p_user_id,p_model_id,p_count,p_fingerprint,p_audit,start_day);
   insert into public.chat_image_slots(request_id,slot,status,expires_at)
-    select p_request_id,n,'queued',clock_timestamp()+interval '30 minutes' from generate_series(0,p_count-1) n;
+    select p_request_id,n,'queued',clock_timestamp()+interval '10 minutes' from generate_series(0,p_count-1) n;
   return jsonb_build_object('allowed',true,'quota',public.chat_image_quota_get(p_user_id));
 end;
 $$;
@@ -1677,12 +1690,12 @@ begin
     return jsonb_build_object('allowed',false,'code','request_conflict','quota',public.chat_image_quota_get(p_user_id)); end if;
   if exists(select 1 from public.chat_blacklist where user_id=p_user_id) then
     return jsonb_build_object('allowed',false,'code','blacklisted','quota',public.chat_image_quota_get(p_user_id)); end if;
-  update public.chat_image_slots s set status='running',claimed_at=clock_timestamp(),expires_at=clock_timestamp()+interval '5 minutes'
+  update public.chat_image_slots s set status='running',claimed_at=clock_timestamp(),expires_at=clock_timestamp()+interval '10 minutes'
     where s.request_id=p_request_id and s.slot=p_slot and s.status='queued' and s.claimed_at is null
       and exists(select 1 from public.chat_image_requests r where r.request_id=s.request_id
         and r.day_start=(date_trunc('day',clock_timestamp() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai'));
   if not found then return jsonb_build_object('allowed',false,'code','slot_unavailable','quota',public.chat_image_quota_get(p_user_id)); end if;
-  update public.chat_image_slots set expires_at=clock_timestamp()+interval '30 minutes'
+  update public.chat_image_slots set expires_at=clock_timestamp()+interval '10 minutes'
     where request_id=p_request_id and status='queued' and claimed_at is null;
   return jsonb_build_object('allowed',true,'quota',public.chat_image_quota_get(p_user_id));
 end;
@@ -1693,7 +1706,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 begin
   if p_user_id is null or p_request_id is null or p_slot is null or p_slot not between 0 and 9 then raise exception 'Invalid dispatch' using errcode='22023'; end if;
   perform public.chat_image_lock(p_user_id);
-  update public.chat_image_slots s set status='dispatched',dispatched_at=clock_timestamp(),expires_at=clock_timestamp()+interval '5 minutes'
+  update public.chat_image_slots s set status='dispatched',dispatched_at=clock_timestamp(),expires_at=clock_timestamp()+interval '10 minutes'
     where s.request_id=p_request_id and s.slot=p_slot and s.status='running'
       and exists(select 1 from public.chat_image_requests r where r.request_id=s.request_id and r.user_id=p_user_id);
   if not found then return jsonb_build_object('allowed',false,'code','slot_unavailable','quota',public.chat_image_quota_get(p_user_id)); end if;
@@ -1735,6 +1748,66 @@ begin
   update public.chat_image_slots set status='cancelled',finished_at=clock_timestamp()
     where request_id=p_request_id and status='queued' and claimed_at is null;
   return jsonb_build_object('quota',public.chat_image_quota_get(p_user_id));
+end;
+$$;
+
+create or replace function public.chat_image_status_get(p_user_id uuid,p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare q jsonb; rows jsonb;
+begin
+  if p_user_id is null or p_request_id is null then raise exception 'Invalid status request' using errcode='22023'; end if;
+  perform public.chat_image_lock(p_user_id);
+  if not exists(select 1 from public.chat_image_requests where request_id=p_request_id and user_id=p_user_id) then
+    return jsonb_build_object('allowed',false,'code','request_not_found','quota',public.chat_image_quota_get(p_user_id)); end if;
+  select coalesce(jsonb_agg(jsonb_build_object('slot',slot,'status',status,'error_code',error_code,'expires_at',expires_at) order by slot),'[]'::jsonb)
+    into rows from public.chat_image_slots where request_id=p_request_id;
+  q:=public.chat_image_quota_get(p_user_id);
+  return jsonb_build_object('allowed',true,'slots',rows,'quota',q);
+end;
+$$;
+
+create or replace function public.chat_image_expire()
+returns void language plpgsql security definer set search_path=pg_catalog,public as $$
+declare uid uuid;
+begin
+  -- Visit accounts in a stable order through the shared global -> user lock.
+  for uid in select r.user_id from public.chat_image_requests r
+    join public.chat_image_slots s using(request_id)
+    where s.status in ('queued','running','dispatched') and s.expires_at<=clock_timestamp()
+    group by r.user_id
+    order by r.user_id
+  loop
+    perform public.chat_image_lock(uid);
+  end loop;
+  perform public.chat_image_lock(null);
+end;
+$$;
+
+-- Supabase pg_cron reaps abandoned image reservations even when the member is offline.
+do $$
+declare v_job bigint;
+begin
+  if not exists (select 1 from pg_extension where extname='pg_cron') then
+    if not exists (select 1 from pg_available_extensions where name='pg_cron') then
+      raise warning 'Chat image expiry: pg_cron unavailable. REQUIRED: an external scheduler must execute select public.chat_image_expire(); every minute.';
+      return;
+    end if;
+    begin
+      create extension if not exists pg_cron;
+    exception when others then
+      raise warning 'Chat image expiry: cannot install pg_cron (%). REQUIRED: configure an external per-minute scheduler for select public.chat_image_expire();', SQLERRM;
+      return;
+    end;
+  end if;
+  begin
+    for v_job in execute 'select jobid from cron.job where jobname = ''chat-image-expiry-1m''' loop
+      execute 'select cron.unschedule($1)' using v_job;
+    end loop;
+    execute 'select cron.schedule($1,$2,$3)' using 'chat-image-expiry-1m', '* * * * *',
+      'select public.chat_image_expire();';
+  exception when others then
+    raise warning 'Chat image expiry: pg_cron scheduling failed (%). REQUIRED: configure an external per-minute scheduler for select public.chat_image_expire();', SQLERRM;
+  end;
 end;
 $$;
 
@@ -1783,13 +1856,15 @@ begin
 end;
 $$;
 
-revoke all on function public.chat_image_lock(uuid),public.chat_image_quota_get(uuid),public.chat_image_admin_save(uuid,jsonb),
+revoke all on function public.chat_image_lock(uuid),public.chat_image_expire(),public.chat_image_quota_get(uuid),public.chat_image_admin_save(uuid,jsonb),
   public.chat_image_begin(uuid,uuid,uuid,integer,text,jsonb),public.chat_image_claim(uuid,uuid,integer,text),
   public.chat_image_dispatch(uuid,uuid,integer),public.chat_image_finish(uuid,uuid,integer,text,integer,text,boolean),
-  public.chat_image_cancel(uuid,uuid),public.chat_image_admin_get(uuid,uuid,integer,integer,timestamptz,timestamptz),
+  public.chat_image_cancel(uuid,uuid),public.chat_image_status_get(uuid,uuid),public.chat_image_expire(),
+  public.chat_image_admin_get(uuid,uuid,integer,integer,timestamptz,timestamptz),
   public.chat_image_admin_resolve(uuid,uuid,integer,integer,text) from public,anon,authenticated;
-grant execute on function public.chat_image_quota_get(uuid),public.chat_image_admin_save(uuid,jsonb),
+grant execute on function public.chat_image_expire(),public.chat_image_quota_get(uuid),public.chat_image_admin_save(uuid,jsonb),
   public.chat_image_begin(uuid,uuid,uuid,integer,text,jsonb),public.chat_image_claim(uuid,uuid,integer,text),
   public.chat_image_dispatch(uuid,uuid,integer),public.chat_image_finish(uuid,uuid,integer,text,integer,text,boolean),
-  public.chat_image_cancel(uuid,uuid),public.chat_image_admin_get(uuid,uuid,integer,integer,timestamptz,timestamptz),
+  public.chat_image_cancel(uuid,uuid),public.chat_image_status_get(uuid,uuid),public.chat_image_expire(),
+  public.chat_image_admin_get(uuid,uuid,integer,integer,timestamptz,timestamptz),
   public.chat_image_admin_resolve(uuid,uuid,integer,integer,text) to service_role;

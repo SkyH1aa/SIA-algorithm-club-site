@@ -14,7 +14,7 @@
   <script src="i18n-dict.js?v=6354443a"></script><script src="member-identity.js?v=ad75d585" defer></script>
 
   <script src="i18n.js?v=ba66328e"></script><script src="club-common.js?v=9e72bd40"></script>
-  <script src="chat-admin-i18n.js?v=ec9fc117"></script>
+  <script src="chat-admin-i18n.js?v=ef1f7cbf"></script>
 </head>
 <body class="chat-admin-page club-page">
   <header class="chat-admin-header">
@@ -88,11 +88,14 @@
           <label><span data-i18n="chatAdmin.imageProtocol">图片协议</span><select id="providerImageProtocol" class="chat-admin-input" required aria-describedby="providerImageProtocolHelp"><option value="auto" selected data-i18n="chatAdmin.imageProtocolAuto">自动（按模型配置）</option><option value="images_generations" data-i18n="chatAdmin.imageProtocolImages">Images /v1/images/generations</option></select></label>
           <label><span data-i18n="chatAdmin.secretName">Supabase Secret 名称</span><input id="providerSecretName" class="chat-admin-input" required maxlength="89" pattern="CHAT_KEY_[A-Z0-9_]{1,80}" placeholder="CHAT_KEY_OPENAI" data-i18n-placeholder="chatAdmin.secretNamePlaceholder" data-i18n-title="chatAdmin.secretNameHelp" title="CHAT_KEY_ 后接 1–80 个大写字母、数字或下划线。"></label>
           <label><span data-i18n="chatAdmin.authHeader">认证头</span><select id="providerAuthHeader" class="chat-admin-input" required><option value="authorization">authorization</option><option value="x-api-key">x-api-key</option></select></label>
+          <label class="chat-admin-check"><input id="providerIsOpenCode" type="checkbox" aria-describedby="providerOpenCodeHelp"><span data-i18n="chatAdmin.openCode">此供应商为 OpenCode</span></label>
+          <label id="providerOpenCodeSessionField" hidden><span data-i18n="chatAdmin.openCodeSession">OpenCode Session ID 前缀（可选）</span><input id="providerOpenCodeSession" class="chat-admin-input" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._:-]{0,79}" autocomplete="off" aria-describedby="providerOpenCodeHelp" placeholder="sia-chat"></label>
           <label class="chat-admin-check"><input id="providerEnabled" type="checkbox" checked><span data-i18n="chatAdmin.enabled">启用</span></label>
           <div class="chat-admin-actions"><button class="chat-admin-button" type="submit" data-i18n="chatAdmin.saveProvider">保存供应商</button><button id="clearProviderButton" class="chat-admin-button chat-admin-secondary" type="button" data-i18n="common.clearForm">清空表单</button></div>
         </form>
         <p id="providerApiProtocolHelp" class="chat-admin-quota-help" data-i18n="chatAdmin.apiProtocolHelp">自动模式沿用 URL 推断：messages/message 结尾使用 Messages，chat/completions 结尾使用 Chat Completions，其余使用 Responses。显式选择协议会覆盖 URL 后缀，由后端使用对应端点。</p>
         <p id="providerImageProtocolHelp" class="chat-admin-quota-help" data-i18n="chatAdmin.imageProtocolHelp">图片协议独立于 Chat 协议；选择 Images 后，图片模型默认请求供应商的 /v1/images/generations。</p>
+        <p id="providerOpenCodeHelp" class="chat-admin-quota-help" data-i18n="chatAdmin.openCodeHelp">OpenCode 直连地址会自动携带会话请求头；中转地址可手动勾选。前缀可留空，或输入 1–80 位字母、数字及 . _ : -（以字母或数字开头）。系统会追加按用户与对话隔离的标识，同一对话的续聊、重试与压缩沿用同一 Session ID。</p>
         <p id="providerMessage" class="chat-admin-message" role="status" aria-live="polite"></p>
         <div id="providersList" class="chat-admin-table-wrap"></div>
       </section>
@@ -328,7 +331,7 @@
       </section>
     </div>
   </main>
-  <script type="module" src="chat-admin.js?v=64dcf766"></script>
+  <script type="module" src="chat-admin.js?v=5ca5165a"></script>
   <script src="club-shell.js?v=b2a8c524"></script>
 <script src="club-liquid-lighting.js?v=2d2e5783" defer></script>
 </body>

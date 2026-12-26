@@ -3,6 +3,7 @@ import { ASSISTANT_READ_TOOLS, executeAssistantReadTool } from '../_shared/chat-
 import { assistantPlanBudget, runAssistantPlan, AssistantPlanError } from '../_shared/chat-assistant-plan.ts';
 import { hashKey, newKey, proxyBase, proxySecret, ProxyError, ROUTE_FIELDS } from '../_shared/chat-api-proxy.ts';
 import { ChatBodyError, readChatBody } from '../_shared/chat-body.ts';
+import { OpenCodeError, openCodeConfig, addOpenCodeHeaders } from '../_shared/chat-opencode.ts';
 import { ImageError, type ImageMedia } from '../_shared/chat-image-media.ts';
 import { imageConfig, imageCapabilities, imageInput, imageFingerprint, generateImage, imageOutput } from '../_shared/chat-images.ts';
 import { chatEndpoint, ChatProtocolError, parseProtocolSse, protocolEvents, protocolRequest, normalizeClaudeThinking, validateProtocolCapabilities, type ChatProtocol, type ChatProtocolSetting } from '../_shared/chat-protocol.ts';
@@ -16,6 +17,8 @@ type Provider = {
   base_url: string;
   api_protocol: ChatProtocolSetting;
   image_protocol: 'auto' | 'images_generations';
+  is_opencode?: boolean;
+  opencode_session_id?: string | null;
   secret_name: string;
   auth_header: 'authorization' | 'x-api-key';
   enabled: boolean;
@@ -72,7 +75,7 @@ const ACTIONS = new Set([
   'assistant_catalog', 'assistant_respond', 'assistant_compact',
   'assistant_admin_get', 'assistant_admin_config_save', 'assistant_admin_document_save', 'assistant_admin_document_archive',
   'assistant_admin_publish', 'assistant_admin_rollback', 'assistant_admin_import',
-  'image_catalog', 'image_begin', 'image_generate', 'image_cancel', 'image_admin_get', 'image_admin_save', 'image_admin_resolve',
+  'image_catalog', 'image_begin', 'image_generate', 'image_cancel', 'image_status', 'image_admin_get', 'image_admin_save', 'image_admin_resolve',
   'catalog', 'respond', 'generation_recover', 'admin_get', 'admin_save_provider', 'admin_save_model', 'admin_provider_models',
   'admin_delete_provider', 'admin_delete_model',
   'admin_usage', 'admin_test', 'quota', 'admin_quota_get', 'admin_quota_save',
@@ -413,7 +416,7 @@ function validateInput(input: unknown, model: Model): { input: Json[]; inputByte
 }
 
 async function providers(): Promise<Provider[]> {
-  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,image_protocol,secret_name,auth_header,enabled&order=name.asc');
+  return await restJson<Provider[]>('chat_providers?deleted_at=is.null&select=id,name,label,base_url,api_protocol,image_protocol,is_opencode,opencode_session_id,secret_name,auth_header,enabled&order=name.asc');
 }
 
 async function models(): Promise<Model[]> {
@@ -490,6 +493,15 @@ async function modelWithProvider(modelId: unknown, enabledOnly = true, userId?: 
 async function saveProvider(payload: Json) {
   const id = payload.id == null ? undefined : payload.id;
   if (id !== undefined && !isUuid(id)) throw new HttpError('input', 400);
+  let existingOpenCode: Pick<Provider, 'is_opencode' | 'opencode_session_id'> = {};
+  if (id && (payload.is_opencode === undefined || payload.opencode_session_id === undefined)) {
+    const rows = await restJson<Provider[]>(`chat_providers?id=eq.${encodeURIComponent(id)}&deleted_at=is.null&select=is_opencode,opencode_session_id&limit=1`);
+    existingOpenCode = rows[0] || {};
+  }
+  const opencode = openCodeConfig(
+    payload.is_opencode === undefined ? existingOpenCode.is_opencode : payload.is_opencode,
+    payload.opencode_session_id === undefined ? existingOpenCode.opencode_session_id : payload.opencode_session_id
+  );
   let apiProtocol: ChatProtocolSetting = 'auto';
   let imageProtocol: Provider['image_protocol'] = 'auto';
   if (Object.prototype.hasOwnProperty.call(payload, 'image_protocol')) {
@@ -510,6 +522,7 @@ async function saveProvider(payload: Json) {
     ...(id ? { id } : {}),
     api_protocol: apiProtocol,
     image_protocol: imageProtocol,
+    ...opencode,
     name: text(payload.name, 80, true),
     label: text(payload.label, 120) || '',
     base_url: await publicHttpsUrl(payload.base_url),
@@ -523,7 +536,7 @@ async function saveProvider(payload: Json) {
     for (const model of attached.filter(x => (x.purpose ?? 'chat') === 'chat')) validateProtocolCapabilities(chatEndpoint(body.base_url, body.api_protocol).protocol, model, model.claude_thinking);
   }
   const rows = await restJson<Provider[]>('chat_providers?on_conflict=id', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(body) });
-  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, image_protocol: rows[0].image_protocol, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
+  return rows[0] ? { id: rows[0].id, name: rows[0].name, label: rows[0].label, base_url: rows[0].base_url, api_protocol: rows[0].api_protocol, image_protocol: rows[0].image_protocol, is_opencode: rows[0].is_opencode, opencode_session_id: rows[0].opencode_session_id, secret_name: rows[0].secret_name, auth_header: rows[0].auth_header, enabled: rows[0].enabled } : null;
 }
 
 async function saveModel(payload: Json) {
@@ -651,11 +664,18 @@ async function updateUsage(requestId: string, patch: Json, signal?: AbortSignal)
   if (!Array.isArray(rows) || rows.length !== 1) throw new HttpError('database', 503);
 }
 
-function upstreamHeaders(provider: Provider, key: string): Headers {
+// New clients send the local conversation UUID. The first user input is a
+// compatibility fallback for older pages that do not yet send that UUID.
+function openCodeConversation(payload: Json, input: Json[], test = false): string {
+  return typeof payload.conversation_id === 'string' ? payload.conversation_id
+    : test ? crypto.randomUUID() : JSON.stringify(input.find(item => item.role === 'user') || input);
+}
+
+async function upstreamHeaders(provider: Provider, key: string, userId: string, conversation: string): Promise<Headers> {
   const headers = new Headers({ accept: 'text/event-stream', 'content-type': 'application/json' });
   headers.set(provider.auth_header, provider.auth_header === 'authorization' ? `Bearer ${key}` : key);
   if (chatEndpoint(provider.base_url, provider.api_protocol).protocol === 'messages') headers.set('anthropic-version', '2023-06-01');
-  return headers;
+  return await addOpenCodeHeaders(headers, provider, userId, conversation);
 }
 
 type DeferredAssistant = {
@@ -668,6 +688,7 @@ async function callResponses(request: Request, ctx: RequestContext, payload: Jso
   const rawInput = test ? [{ role: 'user', content: [{ type: 'input_text', text: text(payload.prompt, MAX_INPUT_TEXT, true) }] }] : payload.input;
   const { input: initialInput } = validateInput(rawInput, model);
   let input = initialInput;
+  const headers = await upstreamHeaders(provider, Deno.env.get(provider.secret_name)!, ctx.user.id, openCodeConversation(payload, input, test));
   if (!test && payload.max_output_tokens !== undefined) integer(payload.max_output_tokens, 1, model.max_output_tokens);
   const outputTokens = test
     ? integer(payload.max_output_tokens, 1, model.max_output_tokens, model.default_max_output_tokens)
@@ -754,7 +775,7 @@ async function callResponses(request: Request, ctx: RequestContext, payload: Jso
   if (request.signal.aborted) upstreamController.abort();
   let upstream: Response;
   try {
-    upstream = await fetch(endpoint, { method: 'POST', headers: upstreamHeaders(provider, Deno.env.get(provider.secret_name)!), body: serialized, redirect: 'error', signal: upstreamController.signal });
+    upstream = await fetch(endpoint, { method: 'POST', headers, body: serialized, redirect: 'error', signal: upstreamController.signal });
   } catch {
     clearTimeout(headerTimer);
     request.signal.removeEventListener('abort', cancelUpstream);
@@ -791,8 +812,9 @@ async function callResponses(request: Request, ctx: RequestContext, payload: Jso
   return response;
 }
 
-async function callAssistantTools(request: Request, ctx: RequestContext, release: AssistantRelease, selected: { model: Model; provider: Provider }, safe: Json[]): Promise<Response> {
+async function callAssistantTools(request: Request, ctx: RequestContext, release: AssistantRelease, selected: { model: Model; provider: Provider }, safe: Json[], conversationId?: string): Promise<Response> {
   const { model, provider } = selected;
+  const upstreamRequestHeaders = await upstreamHeaders(provider, Deno.env.get(provider.secret_name)!, ctx.user.id, openCodeConversation({ conversation_id: conversationId }, safe));
   const { protocol, url: endpoint } = chatEndpoint(provider.base_url, provider.api_protocol);
   const prepared = assistantPlanPrompt(release, safe, ASSISTANT_READ_TOOLS);
   const input = prepared.input as Json[];
@@ -859,7 +881,7 @@ async function callAssistantTools(request: Request, ctx: RequestContext, release
           started = true;
         }
         if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        const response = await fetch(endpoint, { method: 'POST', headers: upstreamHeaders(provider, Deno.env.get(provider.secret_name)!),
+        const response = await fetch(endpoint, { method: 'POST', headers: upstreamRequestHeaders,
           body: serialized, redirect: 'error', signal });
         if (signal.aborted) { void response.body?.cancel().catch(() => undefined); throw new DOMException('Aborted', 'AbortError'); }
         try { await updateUsage(requestId, { upstream_status: response.status }, signal); }
@@ -1034,7 +1056,7 @@ async function adminGet(request: Request) {
   await context(request, true);
   const [providerRows, modelRows] = await Promise.all([providers(), models()]);
   return {
-    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, image_protocol: x.image_protocol, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
+    providers: providerRows.map(x => ({ id: x.id, name: x.name, label: x.label, base_url: x.base_url, api_protocol: x.api_protocol, image_protocol: x.image_protocol, is_opencode: x.is_opencode, opencode_session_id: x.opencode_session_id, secret_name: x.secret_name, auth_header: x.auth_header, enabled: x.enabled })),
     // version 与 chat_model_delete 的乐观并发校验一致（updated_at 毫秒）。
     models: modelRows.map(x => ({ ...x, model_id: x.model_key, version: x.updated_at ? Date.parse(x.updated_at) : 0 }))
   };
@@ -1273,13 +1295,13 @@ async function assistantAction(request: Request, action: string, payload: Json):
   validateInput(safe, selected.model);
   if (action === 'assistant_compact') {
     const prepared = assistantPrompt(release, safe, true);
-    const response = await callResponses(request, ctx, { input: prepared.input }, false, selected, 'assistant_compact');
+    const response = await callResponses(request, ctx, { input: prepared.input, conversation_id: payload.conversation_id }, false, selected, 'assistant_compact');
     response.headers.set('x-chat-assistant-sources', encodeURIComponent(JSON.stringify(prepared.sources)));
     response.headers.set('x-chat-assistant-release', release.id);
     response.headers.set('cache-control', 'no-store');
     return response;
   }
-  return await callAssistantTools(request, ctx, release, selected, safe as Json[]);
+  return await callAssistantTools(request, ctx, release, selected, safe as Json[], payload.conversation_id as string | undefined);
 }
 
 async function assistantAdmin(request: Request, action: string, payload: Json): Promise<Response> {
@@ -1383,6 +1405,11 @@ async function imageAction(request: Request, action: string, payload: Json): Pro
     }
     if (!isUuid(payload.request_id)) throw new HttpError('input',400);
     if (action === 'image_cancel') return json(request, await call('chat_image_cancel', {p_user_id:ctx.user.id,p_request_id:payload.request_id}));
+    if (action === 'image_status') {
+      const result = object(await call('chat_image_status_get', {p_user_id:ctx.user.id,p_request_id:payload.request_id}));
+      if (result.allowed !== true) throw new HttpError('request_not_found',404);
+      return json(request, {slots:result.slots,quota:result.quota});
+    }
     const { model, provider } = await bounded(modelWithProvider(payload.model_id, true, ctx.user.id, false, 'image'));
     const config = imageConfig(model.image_config);
     if (provider.image_protocol === 'images_generations' && config.api !== 'custom') {
@@ -1411,8 +1438,16 @@ async function imageAction(request: Request, action: string, payload: Json): Pro
         upstreamWork.then(resolve,reject).finally(() => upstream.signal.removeEventListener('abort', aborted));
       });
     } catch (error) {
-      await call('chat_image_finish', {p_user_id:ctx.user.id,p_request_id:payload.request_id,p_slot:slot,p_status:'uncertain',p_generated:0,p_error_code:'upstream_uncertain',p_archive_ok:false}).catch(() => {});
-      throw new HttpError('image_upstream_uncertain', error instanceof HttpError && error.status === 504 ? 504 : 502);
+      const provider = error instanceof ImageError ? error.providerError : undefined;
+      const rejected = error instanceof ImageError && error.code === 'image_upstream' && provider !== undefined && provider.status >= 400 && provider.status < 500;
+      let failedQuota: Json | null = null;
+      if (rejected) {
+        try { failedQuota = await call('chat_image_finish', {p_user_id:ctx.user.id,p_request_id:payload.request_id,p_slot:slot,p_status:'failed',p_generated:0,p_error_code:'upstream_http',p_archive_ok:false}); } catch {}
+      }
+      // For a post-dispatch timeout or transport error, leave the reservation
+      // dispatched so the ten-minute expiry can release it without claiming
+      // that the provider did not generate or bill the image.
+      return json(request, {error:rejected ? 'image_upstream' : 'image_upstream_uncertain',provider_error:provider ?? null,quota:failedQuota?.quota ?? null}, rejected ? 502 : error instanceof HttpError && error.status === 504 ? 504 : 502);
     } finally { clearTimeout(upstreamTimer); controller.signal.removeEventListener('abort', abortUpstream); }
     const archive = await bounded(imageArchive(request,ctx.user.id,model,payload.request_id,slot,input,image,controller.signal)).catch(() => false);
     // Once image bytes exist, settlement must not inherit a disconnected client or
@@ -1437,7 +1472,7 @@ async function main(request: Request, payload: Json): Promise<Response> {
   const action = ({ save_provider: 'admin_save_provider', save_model: 'admin_save_model', usage: 'admin_usage', test: 'admin_test' } as Record<string, string>)[String(payload.action)] || payload.action;
   if (typeof action !== 'string' || !ACTIONS.has(action)) throw new HttpError('action', 400);
   const allowed: Record<string, string[]> = {
-    assistant_catalog: [], assistant_respond: ['input','summary'], assistant_compact: ['input','summary'],
+    assistant_catalog: [], assistant_respond: ['input','summary','conversation_id'], assistant_compact: ['input','summary','conversation_id'],
     assistant_admin_get: [],
     assistant_admin_config_save: ['expected_version','enabled','model_id','system_prompt','welcome','suggestions'],
     assistant_admin_document_save: ['expected_version','document'],
@@ -1456,14 +1491,14 @@ async function main(request: Request, payload: Json): Promise<Response> {
     admin_quota_save: ['user_id', 'daily_limit', 'weekly_limit', 'monthly_limit', 'expected_version'],
     admin_user_directory: [], admin_blacklist_list: [], admin_set_blacklist: ['user_id', 'blocked', 'reason'],
     image_catalog: [], image_begin: ['request_id','model_id','prompt','options','references','count'],
-    image_generate: ['request_id','model_id','prompt','options','references','slot'], image_cancel: ['request_id'],
+    image_generate: ['request_id','model_id','prompt','options','references','slot'], image_cancel: ['request_id'], image_status: ['request_id'],
     image_admin_get: ['user_id','page','page_size','from','to'], image_admin_save: ['settings'],
     image_admin_resolve: ['request_id','slot','generated','note'],
-    admin_get: [], admin_provider_models: ['provider_id'], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort'],
+    admin_get: [], admin_provider_models: ['provider_id'], respond: ['model_id', 'input', 'max_output_tokens', 'reasoning_effort', 'conversation_id'],
     generation_recover: [],
     admin_test: ['model_id', 'prompt', 'max_output_tokens', 'reasoning_effort'],
     admin_usage: ['page', 'pageSize', 'limit', 'from', 'to'],
-    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'image_protocol', 'secret_name', 'auth_header', 'enabled'],
+    admin_save_provider: ['id', 'name', 'label', 'base_url', 'api_protocol', 'image_protocol', 'is_opencode', 'opencode_session_id', 'secret_name', 'auth_header', 'enabled'],
     admin_save_model: ['id', 'provider_id', 'model_key', 'model_id', 'display_name', 'introduction', 'context_window', 'max_output_tokens', 'default_max_output_tokens', 'reasoning_efforts', 'default_reasoning_effort', 'claude_thinking', 'supports_images', 'supports_pdf', 'preserve_reasoning', 'enabled', 'visibility', 'purpose', 'image_config'],
     admin_delete_provider: ['id'],
     admin_delete_model: ['id', 'expected_version'],
@@ -1474,6 +1509,7 @@ async function main(request: Request, payload: Json): Promise<Response> {
     custom_model_delete: ['id', 'expected_version']
   };
   allowKeys(payload, ['action', ...allowed[action]]);
+  if (payload.conversation_id !== undefined && !isUuid(payload.conversation_id)) throw new HttpError('input', 400);
   if (action.startsWith('image_')) return await imageAction(request, action, payload);
   if (action.startsWith('assistant_admin_')) return await assistantAdmin(request, action, payload);
   if (action.startsWith('assistant_')) return await assistantAction(request, action, payload);
@@ -1558,7 +1594,7 @@ async function handle(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof ChatBodyError || error instanceof ImageError) return errorResponse(request, error.code, error.status);
     if (error instanceof AssistantError) return errorResponse(request, error.message, error.status);
-    if (error instanceof HttpError || error instanceof ProxyError || error instanceof ChatProtocolError) return errorResponse(request, error.message, error.status);
+    if (error instanceof HttpError || error instanceof ProxyError || error instanceof ChatProtocolError || error instanceof OpenCodeError) return errorResponse(request, error.message, error.status);
     return errorResponse(request, 'server', 500);
   }
 }

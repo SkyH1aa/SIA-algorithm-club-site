@@ -57,6 +57,7 @@ function harness() {
     const call={url,action,headers:options.headers,body:options.body,signal:options.signal};calls.push(call);
     if(state.network){const result=await state.network(call);if(result!==undefined)return result;}
     if(action==='image_catalog')return response({models:[model],member_name:'test'});
+    if(action==='image_status')return response({slots:[{slot:0,status:'failed',error_code:'timeout'}],quota:{global:{used:0}}});
     if(action==='image_begin')return response({allowed:true});
     if(action==='image_generate')return response({image:{b64_json:png},status:'succeeded',archive:{ok:false}});
     return response({ok:true});
@@ -67,7 +68,7 @@ function harness() {
     Option:function(text,value){return {text,value};},imageStore:store,ClubI18n:{t:(key,vars)=>`${key}${vars?JSON.stringify(vars):''}`,getLang:()=> 'en'},ClubCommon:{confirm:async()=>state.confirm},ClubTheme:{},
     fetch:fetchStub,crypto:{subtle:webcrypto.subtle,randomUUID:()=>`id-${++uuid}`},Blob,AbortController,TypeError,Date,Intl,Uint8Array,DataView,Map,Set,Promise,Number,String,Math,Error,Array,Object,JSON,
     atob, FileReader:class {readAsDataURL(blob){blob.arrayBuffer().then(bytes=>{this.result=`data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`;this.onload();},()=>this.onerror());}},
-    setTimeout,clearTimeout,URL:{createObjectURL(blob){const url=`blob:local-${++create}`;urlCreated.push({url,blob});return url;},revokeObjectURL(url){urlRevoked.push(url);}},console,navigator:{}});
+    setTimeout,clearTimeout,setInterval:()=>0,URL:{createObjectURL(blob){const url=`blob:local-${++create}`;urlCreated.push({url,blob});return url;},revokeObjectURL(url){urlRevoked.push(url);}},console,navigator:{}});
   vm.runInContext(source,context,{filename:'chat-images-controller-vm.js'});
   const run = text=>vm.runInContext(text,context);
   return {node,calls,saved,assets,deletes,urlCreated,urlRevoked,state,run,response,auth:next=>authListener('SIGNED_IN',next),listeners};
@@ -97,6 +98,19 @@ test('uncertain response with an image is persisted and downloadable without ano
   await generate(h);await until(()=>descendants(h.node('resultGrid')).some(n=>n.tagName==='A'),'download link');
   const r=h.saved.get('alice/id-1');assert.equal(r.status,'uncertain');assert.deepEqual(r.slots.map(s=>s.status),['uncertain','cancelled']);assert.equal(r.images.length,1);assert(h.assets.get('alice/id-1/image-0') instanceof Blob);
   assert.equal(actions(h,'image_generate').length,1);const link=descendants(h.node('resultGrid')).find(n=>n.tagName==='A');assert.match(link.href,/^blob:/);assert.match(link.download,/image-id-1-1\.png$/);
+});
+
+test('provider error detail is rendered as text and never saved',async()=>{
+  const h=harness();await ready(h);h.state.network=call=>call.action==='image_generate'?{ok:false,status:502,json:async()=>({error:'image_upstream',provider_error:{status:400,body:'bad model <img src=x>',truncated:false},quota:{global:{used:0}}})}:undefined;
+  await generate(h);assert.equal(h.node('providerErrorDetail').hidden,false);assert.match(h.node('providerErrorDetail').textContent,/bad model <img src=x>/);
+  assert.equal(h.node('providerErrorDetail').innerHTML,undefined);assert.equal(JSON.stringify(h.saved.get('alice/id-1')).includes('bad model'),false);
+});
+
+test('server timeout settlement syncs local uncertain slots to failed',async()=>{
+  const h=harness();await ready(h);h.state.network=call=>call.action==='image_generate'?Object.assign(new Error('network'),{uncertain:true}):undefined;
+  await generate(h);assert.equal(h.saved.get('alice/id-1').slots[0].status,'uncertain');
+  await h.run('syncServerStatus(currentRecord)');const record=h.saved.get('alice/id-1');assert.equal(record.slots[0].status,'failed');assert.equal(record.slots[0].errorCode,'timeout');
+  assert.equal(actions(h,'image_status').length,1);
 });
 
 test('unknown failure without image is not retried',async()=>{
@@ -139,13 +153,11 @@ test('record reuse validates options before changing the current form',async()=>
   assert.equal(h.run('currentRecord'),null);assert.equal(h.node('imagePrompt').value,'Keep this form');assert.match(h.node('imageStatus').textContent,/statusSize/);
 });
 
-test('delete only after every selected record has a complete archive',async()=>{
+test('local deletion removes pending records without cloud calls',async()=>{
   const h=harness();await ready(h);await generate(h);h.node('imagePrompt').value='second';await generate(h);
-  h.node('selectRecords').click();h.node('selectAll').click();let archiveCount=0;
-  h.state.network=call=>{if(call.action==='image-archive'&&++archiveCount===2)return h.response({ok:false});};
-  h.node('deleteRecords').click();await until(()=>h.node('imageStatus').textContent.includes('statusDeleteArchive'),'failed delete');
-  assert.equal(archiveCount,2);assert.equal(h.deletes.length,0);assert.equal(h.saved.size,2);assert.match(h.node('imageStatus').textContent,/statusDeleteArchive/);
-  h.state.network=null;h.node('deleteRecords').click();await until(()=>h.deletes.length===1,'successful delete');
+  for(const record of h.saved.values())record.archivePending=true;
+  h.node('selectRecords').click();h.node('selectAll').click();h.state.network=call=>{if(call.url.includes('club-drive'))assert.fail('local deletion must not call cloud drive');};
+  h.node('deleteRecords').click();await until(()=>h.deletes.length===1,'local delete');
   assert.equal(h.deletes[0].userId,'alice');assert.equal(h.deletes[0].ids.length,2);await until(()=>!h.run('deleting'),'delete completion');assert.equal(h.saved.size,0);
 });
 

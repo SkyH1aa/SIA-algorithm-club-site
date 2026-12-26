@@ -78,5 +78,25 @@ try {
   };
   await assert.rejects(() => generateImage({config:imageConfig({media_hosts:['cdn.example.com']}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x => x}), /image_media_url/);
   assert.equal(mediaFetched,false);
+  globalThis.fetch = async () => new Response(JSON.stringify({error:{message:'bad key sk-test-secret at https://cdn.example.com/image.png?sig=private',type:'invalid_request_error',code:'bad_key'}}),{status:429,headers:{'content-type':'application/json'}});
+  await assert.rejects(async()=>generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers({authorization:'Bearer sk-test-secret'}),signal:new AbortController().signal,validateUrl:async x=>x}),error=>{
+    assert.equal(error.providerError.status,429);assert.match(error.providerError.body,/invalid_request_error/);assert.doesNotMatch(error.providerError.body,/sk-test-secret|cdn\\.example/);return true;
+  });
+  globalThis.fetch = async () => new Response('provider overload: try again', {status:503,headers:{'content-type':'text/plain'}});
+  await assert.rejects(async()=>generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x=>x}),error=>{
+    assert.equal(error.providerError.status,503);assert.match(error.providerError.body,/provider overload/);assert.equal(error.providerError.truncated,false);return true;
+  });
+  globalThis.fetch = async () => new Response(JSON.stringify({error:{message:'x'.repeat(1800)}}), {status:502,headers:{'content-type':'application/json'}});
+  await assert.rejects(async()=>generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x=>x}),error=>{
+    assert.equal(error.providerError.body.length,1600);assert.equal(error.providerError.truncated,true);return true;
+  });
+  globalThis.fetch = async () => new Response(JSON.stringify({error:{message:'y'.repeat(9000)}}), {status:502,headers:{'content-type':'application/json'}});
+  await assert.rejects(async()=>generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x=>x}),error=>{
+    assert.equal(error.providerError.truncated,true);assert(error.providerError.body.length <= 1600);return true;
+  });
+  globalThis.fetch = async () => new Response('<html>private provider failure</html>', {status:502,headers:{'content-type':'text/html'}});
+  await assert.rejects(async()=>generateImage({config:imageConfig({}),baseUrl:'https://api.example/v1',modelKey:'demo',input:plain,headers:new Headers(),signal:new AbortController().signal,validateUrl:async x=>x}),error=>{
+    assert.equal(error.providerError.body,'Provider returned an error response');assert.doesNotMatch(error.providerError.body,/private provider/);return true;
+  });
 } finally { globalThis.fetch = realFetch; }
 console.log('PASS image configuration, input, fingerprints, media and upstream adapters');

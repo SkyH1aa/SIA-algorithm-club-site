@@ -665,7 +665,7 @@ for (const protocol of ['https:', 'file:']) {
   assert.equal(ui.evaluate('summaryPrefix({summary:{text:"memory"}}).length'),0,'summary sent once as explicit field');
   ui.evaluate('current.summary={text:"memory",turns:0};document.getElementById("prompt").value="question";void generate()'); await settle();
   const request=ui.requests.at(-1);
-  assert.deepEqual(Object.keys(request.body).sort(),['action','input','summary']);
+  assert.deepEqual(Object.keys(request.body).sort(),['action','conversation_id','input','summary']);
   assert.equal(request.body.action,'assistant_respond'); assert.equal(request.body.summary,'memory');
   assert.ok(request.body.input.every(item=>item.role!=='system'));
   const sources=[{id:'S1',title:'Club page',source_path:'/public/member-center.html',excerpt:'Safe text <img>'},{id:'S2',title:'Unused',source_path:'/index.html'}];

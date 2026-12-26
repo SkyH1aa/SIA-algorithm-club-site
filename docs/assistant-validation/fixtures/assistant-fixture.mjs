@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 
 export const assistantInputs = {
-  assistant_catalog: [], assistant_respond: ['input','summary'], assistant_compact: ['input','summary'],
+  assistant_catalog: [], assistant_respond: ['input','summary','conversation_id'], assistant_compact: ['input','summary','conversation_id'],
   assistant_admin_get: [],
   assistant_admin_config_save: ['expected_version','enabled','model_id','system_prompt','welcome','suggestions'],
   assistant_admin_document_save: ['expected_version','document'],

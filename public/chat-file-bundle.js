@@ -1526,6 +1526,7 @@ async function ensureContextSummary(chat, item, output, guard, force = false) {
 
   const body = {
     model_id: item.id,
+    conversation_id: chat.id,
     input: [{role:'user',content:[{type:'input_text',text:`${t('summaryInstruction')}\n\n${instruction}`}]}],
     max_output_tokens: Math.min(item.default_max_output_tokens, 2048)
   };
@@ -1536,7 +1537,7 @@ async function ensureContextSummary(chat, item, output, guard, force = false) {
   try {
     const response = customModel(item)
       ? await customRequest(item, {input:body.input, max_output_tokens:body.max_output_tokens}, controller.signal)
-      : {response:await request(ASSISTANT_MODE ? 'assistant_compact' : 'respond', ASSISTANT_MODE ? {input:[{role:'user',content:[{type:'input_text',text:transcript}]}], ...(chat.summary?.text ? {summary:chat.summary.text} : {})} : body, controller.signal), stream:true};
+      : {response:await request(ASSISTANT_MODE ? 'assistant_compact' : 'respond', ASSISTANT_MODE ? {conversation_id:chat.id,input:[{role:'user',content:[{type:'input_text',text:transcript}]}], ...(chat.summary?.text ? {summary:chat.summary.text} : {})} : body, controller.signal), stream:true};
     if (response.stream) {
       if (!response.response.body || !response.response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('request');
       const result = await readResponses(response.response.body, () => {}, response.protocol);
@@ -2070,7 +2071,7 @@ async function generate({ retryTurnId = null } = {}) {
     const summary = summaryPrefix(effectiveChat);
     const summaryTokens = assistantSummaryTokens(effectiveChat);
     const context = buildContext([...prior,turn],item,output, summary, assistantReserve() + summaryTokens);
-    const body = {model_id:item.id,input:context.input,reasoning_effort:selectedEffort(item),max_output_tokens:output};
+    const body = {model_id:item.id,conversation_id:chat.id,input:context.input,reasoning_effort:selectedEffort(item),max_output_tokens:output};
     if (new TextEncoder().encode(JSON.stringify({action:'respond',...body})).length > MAX_REQUEST_BYTES) throw new Error('request_too_large');
 
     // 只有请求真正要发出时才改动历史，失败不会提前毁掉对话。
@@ -2083,7 +2084,7 @@ async function generate({ retryTurnId = null } = {}) {
     pending = []; $('prompt').value = ''; resetPromptHeight();
     editingTurnId = null; setEditBanner(false);
     status(context.truncated ? 'truncated' : 'sending'); render();
-    const response = customModel(item) ? await customRequest(item,{input:context.input,reasoning:body.reasoning_effort ? {effort:body.reasoning_effort} : undefined,max_output_tokens:output},controller.signal) : {response:await request(ASSISTANT_MODE ? 'assistant_respond' : 'respond',ASSISTANT_MODE ? {input:context.input,...(effectiveChat.summary?.text ? {summary:effectiveChat.summary.text} : {})} : body,controller.signal),stream:true};
+    const response = customModel(item) ? await customRequest(item,{input:context.input,reasoning:body.reasoning_effort ? {effort:body.reasoning_effort} : undefined,max_output_tokens:output},controller.signal) : {response:await request(ASSISTANT_MODE ? 'assistant_respond' : 'respond',ASSISTANT_MODE ? {conversation_id:chat.id,input:context.input,...(effectiveChat.summary?.text ? {summary:effectiveChat.summary.text} : {})} : body,controller.signal),stream:true};
     let result;
     if (response.stream) {
       if (!response.response.body || !response.response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('request');

@@ -5,13 +5,13 @@
 <meta name="color-scheme" content="dark light"><link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>在线生图 · AIChat</title>
 <meta name="description" content="算法社 AIChat 在线生图工作台，使用社团配置的模型生成、保存和回看图像。">
-<link rel="stylesheet" href="theme.css?v=44ec1583"><link rel="stylesheet" href="chat.css?v=7060f0cd"><link rel="stylesheet" href="chat-images.css?v=1a97fa30">
-<script src="vendor/supabase/supabase.min.js?v=8596965f"></script><script src="club-auth-storage.js?v=5469c150"></script><script src="theme.js?v=1b745a4f"></script><script src="i18n-dict.js?v=6354443a"></script><script src="i18n.js?v=ba66328e"></script><script src="club-common.js?v=9e72bd40"></script><script src="chat-images-i18n.js?v=a28e8259"></script><script src="service-prompts.js?v=1cfff2ab"></script><script src="service-gate.js?v=fbbccf1b"></script>
+<link rel="stylesheet" href="theme.css?v=44ec1583"><link rel="stylesheet" href="chat.css?v=6e2976d7"><link rel="stylesheet" href="chat-images.css?v=eee30d3f">
+<script src="vendor/supabase/supabase.min.js?v=8596965f"></script><script src="club-auth-storage.js?v=5469c150"></script><script src="theme.js?v=1b745a4f"></script><script src="i18n-dict.js?v=6354443a"></script><script src="i18n.js?v=ba66328e"></script><script src="club-common.js?v=9e72bd40"></script><script src="chat-images-i18n.js?v=3d625f71"></script><script src="service-prompts.js?v=1cfff2ab"></script><script src="service-gate.js?v=fbbccf1b"></script>
 <script>
 (function () {
   function loadWorkspace() {
     var script = document.createElement('script');
-    script.src = location.protocol === 'file:' ? 'chat-images-file-bundle.js?v=f8fd966a' : 'chat-images.js?v=944e9d4c';
+    script.src = location.protocol === 'file:' ? 'chat-images-file-bundle.js?v=c3713b09' : 'chat-images.js?v=21ec1505';
     if (location.protocol !== 'file:') script.type = 'module';
     document.head.appendChild(script);
   }
@@ -56,7 +56,7 @@
       <p id="transparentHint" class="image-help"></p>
       <div id="imageQuota" class="image-quota" aria-live="polite"></div>
       <div class="image-submit-row"><button id="generateImage" class="image-button image-generate" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6 6M4 20l2-6L16 4l4 4L10 18zM4 4v4m-2-2h4M19 16v5m-2.5-2.5h5"/></svg><span data-i18n="chatImages.generate">开始生成</span></button><button id="stopImage" class="image-button image-secondary" type="button" hidden data-i18n="chatImages.stop">停止</button></div>
-      <p id="imageStatus" class="image-status" role="status" aria-live="polite"></p>
+      <p id="imageStatus" class="image-status" role="status" aria-live="polite"></p><pre id="providerErrorDetail" class="image-provider-error" hidden></pre>
       <details class="image-privacy"><summary data-i18n="chatImages.privacyTitle">保存、留档与生成说明</summary><p data-i18n="chatImages.privacy">提示词、参考图与生成图保留在当前账号的本机记录中，同时上传社团 123 云盘留档。删除本机记录不会删除云盘留档。请勿输入或上传不适合留档的敏感内容。</p><p data-i18n="chatImages.generationNote">生成按张计额，不占聊天 token。停止或断线不代表供应商已经停止；结果不明的请求不会自动重试。刷新页面后仍可查看已保存结果，但不能恢复上游生成任务。</p></details>
     </form>
   </main>

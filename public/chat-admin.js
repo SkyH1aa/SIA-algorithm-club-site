@@ -27,6 +27,11 @@ const API_PROTOCOL_LABELS = {auto: 'apiProtocolAuto', responses: 'apiProtocolRes
 const IMAGE_PROTOCOL_LABELS = {auto: 'imageProtocolAuto', images_generations: 'imageProtocolImages'};
 function providerApiProtocol(item) { return API_PROTOCOLS.includes(item?.api_protocol) ? item.api_protocol : 'auto'; }
 function providerImageProtocol(item) { return IMAGE_PROTOCOLS.includes(item?.image_protocol) ? item.image_protocol : 'auto'; }
+function refreshOpenCodeControls() {
+  const enabled = $('providerIsOpenCode').checked;
+  $('providerOpenCodeSessionField').hidden = !enabled;
+  $('providerOpenCodeSession').disabled = Boolean(active) || !authorized || !enabled;
+}
 function resolvedProviderProtocol(item) {
   const protocol = providerApiProtocol(item);
   if (protocol !== 'auto') return protocol;
@@ -170,6 +175,7 @@ function controls() {
   document.querySelectorAll('[data-access-user]').forEach(node => { node.disabled = disabled || !modelAccess; });
   refreshThinkingControls();
   imageControls();
+  refreshOpenCodeControls();
   assistantControls();
 }
 function current(run) { return (active === run || assistantLoad === run) && run.epoch === epoch && !run.controller.signal.aborted; }
@@ -222,7 +228,7 @@ function errorKey(error) {
   if (blockedTest(error)) return 'testBlacklisted';
   if (error.status === 403 || error.message === 'admin') return 'unauthorized';
   if (error.status === 401 || error.message === 'login') return 'loginExpired';
-  return ({quota_input: 'invalidQuota', busy: 'busy', input: 'invalidInput', model: 'invalidModel', provider_url: 'invalidUrl', api_protocol: 'invalidApiProtocol', claude_thinking: 'claudeThinkingInvalid', claude_thinking_budget: 'claudeThinkingBudgetInvalid', claude_effort: 'claudeEffortInvalid', reasoning_history_unsupported: 'reasoningHistoryUnsupported', reasoning_effort_unsupported: 'reasoningEffortUnsupported', reasoning_budget: 'reasoningBudget', effort: 'reasoningEffortInvalid', secret_name: 'invalidSecret', secret_missing: 'secretMissing', upstream: 'upstreamFailed', context: 'invalidOutput', database: 'databaseFailed'})[error.message] || 'requestFailed';
+  return ({quota_input: 'invalidQuota', busy: 'busy', input: 'invalidInput', model: 'invalidModel', provider_url: 'invalidUrl', api_protocol: 'invalidApiProtocol', opencode_session: 'openCodeSessionInvalid', claude_thinking: 'claudeThinkingInvalid', claude_thinking_budget: 'claudeThinkingBudgetInvalid', claude_effort: 'claudeEffortInvalid', reasoning_history_unsupported: 'reasoningHistoryUnsupported', reasoning_effort_unsupported: 'reasoningEffortUnsupported', reasoning_budget: 'reasoningBudget', effort: 'reasoningEffortInvalid', secret_name: 'invalidSecret', secret_missing: 'secretMissing', upstream: 'upstreamFailed', context: 'invalidOutput', database: 'databaseFailed'})[error.message] || 'requestFailed';
 }
 async function operation(messageId, work, {verify = false} = {}) {
   if (active || !session?.user?.id || (!authorized && !verify)) return;
@@ -711,7 +717,7 @@ async function loadAdmin(run) {
     setMessage('usageMessage', error.message === 'date' ? 'invalidDates' : errorKey(error), 'error');
   }
 }
-function clearProvider() { $('providerForm').reset(); $('providerId').value = ''; $('providerApiProtocol').value = 'auto'; $('providerImageProtocol').value = 'auto'; }
+function clearProvider() { $('providerForm').reset(); $('providerId').value = ''; $('providerApiProtocol').value = 'auto'; $('providerImageProtocol').value = 'auto'; $('providerIsOpenCode').checked = false; $('providerOpenCodeSession').value = ''; refreshOpenCodeControls(); }
 function syncDefaultOutputMax() { $('defaultOutputTokens').max = String(Math.min(131072, Math.max(1, Number($('maxOutputTokens').value) || 1))); }
 const imageDefaults = {api: 'images', request_format: 'images', response_format: 'b64_json', endpoint: '', edit_endpoint: '', responses_tool: false, qualities: ['auto'], sizes: ['auto', '1024x1024', '1024x1536', '1536x1024'], custom_size: false, max_dimension: 4096, max_pixels: 16777216, supports_references: false, supports_transparency: false, max_batch: 10, media_hosts: [], field_map: {}, fixed_parameters: {}, result_path: ''};
 const imageFields = {api: 'imageApi', request_format: 'imageRequestFormat', response_format: 'imageResponseFormat', endpoint: 'imageEndpoint', edit_endpoint: 'imageEditEndpoint', responses_tool: 'imageResponsesTool', qualities: 'imageQualities', sizes: 'imageSizes', custom_size: 'imageCustomSize', max_dimension: 'imageMaxDimension', max_pixels: 'imageMaxPixels', supports_references: 'imageReferences', supports_transparency: 'imageTransparency', max_batch: 'imageMaxBatch', media_hosts: 'imageMediaHosts', field_map: 'imageFieldMap', fixed_parameters: 'imageFixedParameters', result_path: 'imageResultPath'};
@@ -1216,6 +1222,9 @@ $('providersList').addEventListener('click', event => {
   $('providerLabel').value = item.label || ''; $('providerBaseUrl').value = item.base_url;
   $('providerApiProtocol').value = providerApiProtocol(item);
   $('providerImageProtocol').value = providerImageProtocol(item);
+  $('providerIsOpenCode').checked = item.is_opencode === true;
+  $('providerOpenCodeSession').value = item.opencode_session_id || '';
+  refreshOpenCodeControls();
   $('providerSecretName').value = item.secret_name; $('providerAuthHeader').value = item.auth_header || 'authorization';
   $('providerEnabled').checked = item.enabled !== false; setMessage('providerMessage'); refreshThinkingControls(); $('providerName').focus();
 });
@@ -1260,12 +1269,14 @@ $('discoverProviderModels').addEventListener('click', () => {
     setMessage('providerModelsMessage', 'providerModelsLoaded', 'success', {count: discoveredModels.length});
   });
 });
+$('providerIsOpenCode').addEventListener('change', refreshOpenCodeControls);
 $('providerForm').addEventListener('submit', event => {
   event.preventDefault();
   if (active || !authorized || !$('providerForm').reportValidity()) return;
-  const body = {id: $('providerId').value || null, name: $('providerName').value.trim(), label: $('providerLabel').value.trim(), base_url: $('providerBaseUrl').value.trim(), api_protocol: $('providerApiProtocol').value, image_protocol: $('providerImageProtocol').value, secret_name: $('providerSecretName').value.trim(), auth_header: $('providerAuthHeader').value, enabled: $('providerEnabled').checked};
+    const body = {id: $('providerId').value || null, name: $('providerName').value.trim(), label: $('providerLabel').value.trim(), base_url: $('providerBaseUrl').value.trim(), api_protocol: $('providerApiProtocol').value, image_protocol: $('providerImageProtocol').value, is_opencode: $('providerIsOpenCode').checked, opencode_session_id: $('providerIsOpenCode').checked ? $('providerOpenCodeSession').value.trim() || null : null, secret_name: $('providerSecretName').value.trim(), auth_header: $('providerAuthHeader').value, enabled: $('providerEnabled').checked};
   if (!API_PROTOCOLS.includes(body.api_protocol)) return setMessage('providerMessage', 'invalidApiProtocol', 'error');
   if (!IMAGE_PROTOCOLS.includes(body.image_protocol)) return setMessage('providerMessage', 'invalidImageProtocol', 'error');
+  if (body.opencode_session_id && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(body.opencode_session_id)) return setMessage('providerMessage', 'openCodeSessionInvalid', 'error');
   if (!body.name || body.name.length > 80 || body.label.length > 120) return setMessage('providerMessage', 'providerRequired', 'error');
   if (!/^CHAT_KEY_[A-Z0-9_]{1,80}$/.test(body.secret_name)) return setMessage('providerMessage', 'invalidSecret', 'error');
   try { validProviderUrl(body.base_url); }

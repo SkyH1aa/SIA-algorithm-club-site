@@ -37,6 +37,7 @@ let authEmail: string, adminLookupMode: 'normal' | 'empty' | 'failure' | 'missin
 let assignedVisible = false, customModels: Row[];
 let dnsMode: string, mode: string, upstreamSignal: AbortSignal | undefined;
 let wire: string | null;
+let upstreamHeaderSnapshots: Headers[];
 let audits: Row[], patches: Row[], upstreamBodies: Array<Row & { input: Array<{ content: Array<{ text: string; image_url: string }> }> }>, requests: URL[], liveRequests: URL[], released: number, finishAttempts: number, leased: boolean;
 let quota: Row, admissionCode: string | null, shrink: number | null, conflict: boolean;
 let rpcCalls: Array<{ name: string; body: Row }>, settlements: Row[];
@@ -126,7 +127,7 @@ function reset() {
   authEmail = 'local@example.com'; adminLookupMode = 'normal';
   assignedVisible = false; customModels = [];
   auditFail = startFail = startFailAfterWrite = finishFail = finishFailOnce = busy = false; dnsMode = 'a-only'; mode = 'complete';
-  audits = []; patches = []; upstreamBodies = []; requests = []; liveRequests = []; released = finishAttempts = 0; leased = false; usageResult = undefined; usageFailure = false; upstreamSignal = undefined;
+  audits = []; patches = []; upstreamBodies = []; upstreamHeaderSnapshots = []; requests = []; liveRequests = []; released = finishAttempts = 0; leased = false; usageResult = undefined; usageFailure = false; upstreamSignal = undefined;
 }
 function json(value: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -215,10 +216,11 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
     }
     return json({data:[{id:'img-model',name:'Image Model'},{id:'chat-model'},{id:'img-model',name:'duplicate'},{id:'bad id'}]});
   }
-  if (url.origin === 'https://provider.example.com') {
+  if (['https://provider.example.com', 'https://opencode.ai'].includes(url.origin)) {
     const endpoint = chatEndpoint(String(provider.base_url), provider.api_protocol as Parameters<typeof chatEndpoint>[1]);
     assert.equal(url.href, endpoint.url);
     const upstreamHeaders = new Headers(init.headers);
+    upstreamHeaderSnapshots.push(upstreamHeaders);
     assert.equal(upstreamHeaders.get('anthropic-version'), endpoint.protocol === 'messages' ? '2023-06-01' : null);
     assert.equal(init.redirect, 'error');
     if (provider.auth_header === 'x-api-key') {
@@ -761,6 +763,65 @@ try {
     const lookup = requests.find(url => url.pathname.endsWith('/chat_providers') && url.searchParams.get('select') === 'api_protocol')!;
     assert.equal(lookup.searchParams.get('id'), `eq.${OTHER_UID}`); assert.equal(lookup.searchParams.get('deleted_at'), 'is.null');
     assert.equal(providerWrites[0].api_protocol, 'auto');
+  });
+  await test('OpenCode provider settings persist, list and preserve omitted updates without affecting auth or protocols', async () => {
+    const saved = await (await expectStatus({ action: 'save_provider', ...providerBase, is_opencode: true, opencode_session_id: ' club.1 ' }, 200)).json();
+    assert.equal(saved.provider.is_opencode, true); assert.equal(saved.provider.opencode_session_id, 'club.1');
+    const listed = await (await expectStatus({ action: 'admin_get' }, 200)).json();
+    assert.equal(listed.providers[0].is_opencode, true); assert.equal(listed.providers[0].opencode_session_id, 'club.1');
+    const updated = await (await expectStatus({ action: 'save_provider', ...providerBase, label: 'Renamed' }, 200)).json();
+    assert.equal(updated.provider.is_opencode, true); assert.equal(updated.provider.opencode_session_id, 'club.1');
+    assert.equal(updated.provider.auth_header, 'authorization'); assert.equal(updated.provider.api_protocol, 'auto');
+    await expectStatus({ action: 'save_provider', ...providerBase, is_opencode: false, opencode_session_id: '' }, 200);
+    assert.equal(providerWrites.at(-1)!.is_opencode, false); assert.equal(providerWrites.at(-1)!.opencode_session_id, null);
+    assert.equal(upstreamBodies.length, 0);
+  });
+  await test('OpenCode provider settings and malformed conversation IDs fail before persistence or generation', async () => {
+    for (const extra of [{ is_opencode: 'true' }, { is_opencode: 1 }, { is_opencode: null }, { opencode_session_id: 1 }, { opencode_session_id: {} }, { opencode_session_id: 'bad session' }, { opencode_session_id: 'x'.repeat(81) }, { opencode_session_id: 'bad\nheader' }]) {
+      const response = await expectStatus({ action: 'save_provider', ...providerBase, ...extra }, 400);
+      assert.deepEqual(await response.json(), { error: 'opencode_session' });
+    }
+    for (const conversation_id of [null, '', 'bad-id', {}, 5]) for (const action of ['respond', 'assistant_respond', 'assistant_compact']) {
+      const body = action === 'respond' ? payload({ conversation_id }) : { action, conversation_id, input: [message()] };
+      assert.deepEqual(await (await expectStatus(body, 400)).json(), { error: 'input' });
+    }
+    assert.equal(providerWrites.length, 0); assert.equal(upstreamBodies.length, 0); assert.equal(audits.length, 0);
+  });
+  await test('direct OpenCode routing remains stable across follow-ups and isolates new conversations without model metadata', async () => {
+    provider.base_url = 'https://opencode.ai/inference/go/openai/v1';
+    provider.api_protocol = 'chat'; model.preserve_reasoning = false;
+    const conversation_id = CUSTOM_ID;
+    wire = assistantWire('chat', { text: 'hello' }, 0);
+    await consume(payload({ conversation_id }));
+    await consume(payload({ conversation_id, input: [message(), { role: 'assistant', content: [{ type: 'output_text', text: 'hello' }] }, message('follow-up')] }));
+    await consume(payload({ conversation_id: OTHER_UID }));
+    const sessions = upstreamHeaderSnapshots.map(headers => headers.get('x-opencode-session'));
+    assert.match(sessions[0]!, /^sia-chat-[a-f0-9]{64}$/); assert.equal(sessions[0], sessions[1]); assert.notEqual(sessions[0], sessions[2]);
+    assert(upstreamHeaderSnapshots.every(headers => headers.get('user-agent') === 'SIA-AIChat/1.0'));
+    assert(upstreamHeaderSnapshots.every(headers => headers.get('authorization') === 'Bearer local-provider-secret'));
+    assert(requests.some(url => url.href === 'https://opencode.ai/inference/go/openai/v1/chat/completions'));
+    for (const body of upstreamBodies) for (const key of ['conversation_id', 'is_opencode', 'opencode_session_id', 'x-opencode-session']) assert.equal(Object.hasOwn(body, key), false);
+  });
+  await test('OpenCode gateway opt-in uses the prefix and leaves ordinary suppliers unchanged', async () => {
+    await consume(payload({ conversation_id: CUSTOM_ID }));
+    assert.equal(upstreamHeaderSnapshots[0].get('x-opencode-session'), null);
+    provider.is_opencode = true; provider.opencode_session_id = 'club.gateway';
+    await consume(payload({ conversation_id: CUSTOM_ID }));
+    assert.match(upstreamHeaderSnapshots[1].get('x-opencode-session')!, /^club\.gateway-[a-f0-9]{64}$/);
+    await consume({ action: 'admin_test', model_id: MID, prompt: 'check' });
+    await consume({ action: 'admin_test', model_id: MID, prompt: 'check' });
+    assert.notEqual(upstreamHeaderSnapshots[2].get('x-opencode-session'), upstreamHeaderSnapshots[3].get('x-opencode-session'));
+  });
+  await test('OpenCode assistant planner, answer and compaction share one conversation session', async () => {
+    provider.is_opencode = true; provider.opencode_session_id = 'club.assistant';
+    await consume({ action: 'assistant_respond', input: [message('报名')], conversation_id: CUSTOM_ID });
+    assert.equal(upstreamHeaderSnapshots.length, 2);
+    const session = upstreamHeaderSnapshots[0].get('x-opencode-session');
+    assert.match(session!, /^club\.assistant-[a-f0-9]{64}$/);
+    await consume({ action: 'assistant_compact', input: [message('压缩')], conversation_id: CUSTOM_ID });
+    assert.equal(upstreamHeaderSnapshots.length, 3);
+    assert(upstreamHeaderSnapshots.every(headers => headers.get('x-opencode-session') === session));
+    for (const body of upstreamBodies) assert.equal(Object.hasOwn(body, 'conversation_id'), false);
   });
   await test('provider protocol rejects supplied invalid types/values before persistence', async () => {
     const { id: _id, ...fields } = providerBase;

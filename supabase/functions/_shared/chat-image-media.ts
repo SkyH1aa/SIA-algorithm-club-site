@@ -1,7 +1,8 @@
 import { readChatBody } from './chat-body.ts';
 
+export type ProviderImageError = { status: number; body: string; truncated: boolean };
 export class ImageError extends Error {
-  constructor(public code: string, public status = 400) { super(code); this.name = 'ImageError'; }
+  constructor(public code: string, public status = 400, public providerError?: ProviderImageError) { super(code); this.name = 'ImageError'; }
 }
 export const IMAGE_BYTES = 16 * 1024 * 1024;
 export type ImageMedia = { bytes: Uint8Array<ArrayBuffer>; mime: 'image/png' | 'image/jpeg' | 'image/webp'; width: number; height: number; sha256: string };

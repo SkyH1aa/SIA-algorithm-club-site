@@ -1,24 +1,28 @@
 ## Context
-用户要求继续优化在线生图工作台：供应商配置支持仅用于生图的 OpenAI Images `/v1/images/generations` 协议；模型配置可对当前选中的供应商拉取 `/v1/models`；同时修复返回链接型图片时图片无法回到工作台的问题。用户已确认同一供应商可以同时承载聊天与生图，因此新增独立图片协议字段，不改变既有聊天 `api_protocol`；用户也同意按模型配置的 HTTPS 域名白名单抓取返回图片 URL（不转发供应商凭据、禁重定向、严格校验内容与尺寸）。
+用户要求修复生图失败仍占用次数、让供应商报错更容易定位，并支持删除本机生图历史；还需处理生成记录选择模式下复选框盖住标题文字的布局问题。当前请求会在约 80 秒中止上游调用、约 110 秒中止 Edge action、浏览器约 125 秒结束等待；已派发但结果不明的槽位会记为 `uncertain` 并持续占用当天额度。历史删除目前先重新写云盘快照再删本机数据，因此云盘不可用时会阻止本机删除，且可能重复写快照。
 
 ## 实施
-1. **供应商协议与模型发现**
-   - 在 `supabase/club-chat-schema.sql` 增加可空/默认自动的独立 image protocol 字段及约束，幂等迁移既有数据，并保持原 `api_protocol` 只控制文字 Chat。
-   - 更新 `supabase/functions/chat/index.ts` Provider 类型、管理员读写、`admin_save_provider` 和新建 admin-only `/v1/models` 拉取动作；动作只接受选中 provider ID，动态超管鉴权后服务端读取该 provider 对应 Secret/认证头，在经过现有 `publicHttpsUrl` 验证的同一 provider base 下请求 `/models`，禁止浏览器传入 URL 或 Secret，禁止跨供应商 fallback、重定向，限制响应字节/模型项数并仅返回规范化 model ID/name。disabled provider 默认不发起上游请求，失败信息不回显上游内容或密钥。
-   - 在 `public/chat-admin.html/js` 增加独立图片协议选择和“从当前供应商拉取模型”操作；结果仅填入模型 ID/名称等可审阅字段，保存仍沿用现有显式模型保存流程。模型拉取控件只对当前选中供应商生效，加载/切换/失败时清理过期列表，避免误把其他供应商的结果写入。
+1. **10 分钟到期与额度释放**
+   - 在主 SQL `supabase/club-chat-schema.sql` 将已 claim 的未派发槽位与已派发槽位的到期时间统一设为 10 分钟；到期时把未 claim 的 queued 槽位取消，把已 claim/派发但未成功结算的槽位转为 `failed`，让现有额度统计释放其预留次数，并记录固定 `timeout` 错误码。
+   - 新增受限的过期结算 RPC，并用 `pg_cron` 每分钟触发，保证页面关闭后也能处理；若目标 Supabase 未提供 pg_cron，文档写明需要外部每分钟执行该 RPC。现有 quota/RPC 调用也继续触发 lazy expiry，覆盖定时器不可用时的后续访问。
+   - 增加按账号读取指定批次槽位状态的 RPC 和 Edge action。工作台在历史加载、回到页面及额度刷新时同步仍处于 `uncertain` 的本地记录，使十分钟后显示的本地状态与服务器结算一致；请求本身继续使用平台可承受的短执行上限，超过该上限的未知结果等待 SQL 十分钟结算，不让 Edge Function 空等十分钟。
+   - 计数规则按用户指定执行：到期后即释放平台额度，即使供应商实际上已生成但响应丢失，也不再继续占用本站次数；这无法撤销供应商可能产生的费用。明确供应商拒绝的错误按失败结算，网络断开、超时和其他结果不明情况先保留到期状态。
 
-2. **生图协议与返回图片兼容**
-   - 在 `supabase/functions/_shared/chat-images.ts` 对 `image_config` 增加 `images_generations`（或清晰独立等价枚举）请求格式，模型的默认端点为 provider `/v1/images/generations`；请求按用户给出的形状发送 `model/prompt/n/size/response_format`，`response_format:'url'` 或 `b64_json` 明确由安全配置决定，默认优先 b64；仅 Images 协议使用此路径，不改变 Chat Responses/Messages/Chat Completions。
-   - URL 返回解析支持 `{created,data:[{url}]}`；Base64 解析支持 `{created,data:[{b64_json}]}`，并选择第一个带可用字段的图像结果，而非固定只检查第一个空对象；最终仍由 Edge 校验并归一化为 PNG/JPEG/WebP base64 再回前端，前端仍用 `generatedImage` → Blob → IndexedDB / 云盘留档链路。
-   - 支持按模型 image config 设置 response format；配置严格校验且不接受未声明扩展参数。将 URL fetch 改为当前用户选择的显式 HTTPS `media_hosts` 白名单：仍拒绝凭据、端口、fragment、非 HTTPS 和重定向；对 DNS 结果逐一阻止私网/保留地址，限制响应时间/体积，验证魔数/MIME/像素尺寸，不转发供应商认证头。**文档与风险说明保留：DNS 预检与 fetch 解析之间仍存在 rebinding 残余风险；这是用户明确选定的域名可用性与 SSRF 防护折衷，不宣称 DNS 连接已 pin。**
-   - 生图失败仍沿用现有保守 uncertain 结算：不自动重试，不伪造回放；补充可区分的安全错误类别（协议格式/下载 URL/下载失败/无效图片），仅提供非敏感提示，不展示供应商正文或 URL 中潜在签名 query。
+2. **供应商错误详情**
+   - 在 `supabase/functions/_shared/chat-images.ts` 读取非成功响应的供应商错误正文，保留 HTTP 状态及 JSON/纯文本错误信息；为读取和展示设上限，去除控制字符并脱敏密钥、认证值及带签名 URL，超限时明确标注截断。
+   - 在 `supabase/functions/chat/index.ts` 将有界详情仅作为当前请求的响应字段返回，并按失败类别执行结算。错误详情不写入 SQL 审计或 IndexedDB。
+   - 在 `public/chat-images.html`、`public/chat-images.js` 和中英文 `public/chat-images-i18n.js` 增加错误详情显示；仅用 `textContent` 渲染，并将详情保存在页面内存中，语言刷新时仍从原始错误字段重新格式化。
 
-3. **部署资料与维护测试**
-   - 更新 `public/chat-admin-i18n.js`、`public/chat-images-i18n.js`，保持中英配置与帮助文案一致；维护完整 Dashboard 单文件包 `docs/chat-deployment/chat-dashboard-index.ts`，使用 `node tools/build-chat-dashboard-bundles.mjs` 生成并 `--check`。
-   - 更新 `docs/chat-deployment.md` 与 `docs/chat-deployment/README.md`：网页部署需完整执行更新后的 Chat 主 SQL、部署 `chat` Edge Function，再发布静态资源；不部署 `chat-api-proxy`/`club-drive`，除非实现实际修改到其代码。
-   - 扩展 `tools/test-chat-images.ts`（Images generations 请求 body、response_format、常见 URL/base64 shape、空第一项/多项、异常 JSON/HTTP、model/provider 字段隔离、host allowlist/redirect/私网/DNS 错误/响应体上限/无凭据转发/取消），`tools/test-chat-image-backend.ts`（真实 handler action path、URL与base64归一化/uncertain），`tools/test-chat-admin-image.mjs`/`tools/test-chat-admin.mjs`（UI 与 backend provider-list parity、只列当前 provider）；必要时为 schema/协议校验更新专项 SQL 测试。
+3. **仅删本机历史与重叠修复**
+   - 调整 `public/chat-images.js` 的删除流程：确认后直接调用现有 `imageStore.deleteMany()`，不再先调用云盘归档；IndexedDB 现有事务继续同时移除该账号的记录及其图片/参考图 Blob。已有云盘归档不变；未完成留档的记录删本机后不会再有本地重试来源，需在确认文案中说明。
+   - 在 `public/chat-images.css` 为选择模式的记录按钮预留复选框空间，并限制窄侧栏中的元信息换行/溢出；通过明确的选择态 class 处理桌面窄栏与移动抽屉，避免复选框遮住标题和状态。
+
+4. **生成产物、文档与回归**
+   - 用 `node tools/build-chat-dashboard-bundles.mjs` 更新 SQL 副本和 Supabase 网页部署用 `chat-dashboard-index.ts`；用 `node tools/build-chat-images-file-bundle.mjs` 重建离线图片工作台包，再运行静态资源版本脚本同步引用。
+   - 更新 `docs/chat-deployment.md` 和 `docs/chat-deployment/README.md`，说明十分钟超时结算、额度释放语义、pg_cron 无法启用时的外部调度要求、供应商详情脱敏边界、本机删除范围，以及部署顺序。
+   - 扩展 `tools/test-chat-images.ts` 与 `tools/test-chat-image-backend.ts` 覆盖供应商 JSON/文本错误、状态/正文上限、脱敏、明确拒绝释放和超时待结算；扩展 `tools/test-chat-images-sql.py` 覆盖十分钟到期释放、未 claim 取消、过期后晚到结算不可覆盖和定时 RPC；更新 `tools/test-chat-images-controller.mjs`、`tools/test-chat-images-store.mjs` 覆盖错误详情纯文本显示、不落盘、状态同步、待留档记录也能本机删除、账号隔离和云盘不受调用。
 
 ## 验证与部署交付
-- `node tools/test-chat-admin-image.mjs`、`node tools/test-chat-admin.mjs`、`node --experimental-transform-types tools/test-chat-images.ts`（或仓库推荐 Deno 命令）、`deno run --allow-env --allow-read tools/test-chat-image-backend.ts`、`deno run --allow-env --allow-read tools/test-chat-backend.ts`；执行 SQL 解析器检查 `node tools/check-gomoku-sql-syntax.mjs`，检查 Dashboard bundle 一致、静态资源哈希和 `git diff --check`。
-- 浏览器实测管理页只对选中的 provider 拉取模型、协议分离、图片生成结果卡片/下载预览/移动端、链接型与 Base64 型模拟响应；真实供应商测试只在另获费用授权后执行。
-- 最终部署清单：Supabase Dashboard SQL Editor 执行更新后的完整 `club-chat-schema.sql`；Edge Functions → `chat` → Code 全文替换由 `tools/build-chat-dashboard-bundles.mjs` 生成的 `docs/chat-deployment/chat-dashboard-index.ts` 并 Deploy updates；前端通过网站原有静态发布流程更新 HTML/JS/i18n 与 `?v=` 资源引用。无需更新 Supabase Storage、`chat-api-proxy`、`club-drive`（除非实施中发现实际调用到它们）。本轮不执行线上部署、不使用真实供应商凭据或发起付费请求。
+- 运行仓库要求的生图 adapter、Edge mock、前端 controller/store 和 SQL 集成测试；运行 `node tools/check-gomoku-sql-syntax.mjs` 做真实 PostgreSQL 语法校验（当前环境此前缺少 `pglast`，若仍不可用会如实报告）；运行 dashboard/file bundle `--check`、`node tools/test-asset-versions.mjs`、`node tools/version-static-assets.mjs`、`git diff --check`。
+- 通过本地页面验证窄桌面侧栏和移动抽屉的选择/删除布局，并用 mock 供应商错误确认详情以纯文本展示；不调用真实供应商、不执行线上 SQL、不部署 Edge Function、不写云盘、不提交或推送。
+- 完成后给出 Supabase 网页部署清单：在 SQL Editor 执行更新后的完整 `supabase/club-chat-schema.sql`；将生成的完整 `docs/chat-deployment/chat-dashboard-index.ts` 粘贴到 Edge Functions 的 `chat` 并部署；发布更新后的静态网页资源。

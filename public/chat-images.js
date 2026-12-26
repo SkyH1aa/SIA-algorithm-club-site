@@ -10,7 +10,7 @@ const $=id=>document.getElementById(id);
 const t=(key,vars)=>ClubI18n.t(`chatImages.${key}`,vars);
 let session=null,epoch=0,models=[],quota=null,records=[],cursor=null,total=0,loading=false;
 let run=null,refs=[],currentRecord=null,selecting=false,deleting=false,selectedIds=new Set();
-let statusKey='statusReady',statusVars={},statusState='',gateKey='loading';
+let statusKey='statusReady',statusVars={},statusState='',gateKey='loading',providerErrorDetail=null;
 let archiveQueue=Promise.resolve(),historyRevision=0,resultRevision=0,historyRequest=0,retrying=false;
 const liveRecords=new Map(),unsavedRecords=new Map();
 const objectUrls={history:new Set(),results:new Set(),references:new Set(),preview:new Set()};
@@ -21,12 +21,12 @@ function identity(){if(!session?.access_token)throw new Error('login');return {u
 function isCurrent(ctx){return ctx.epoch===epoch&&ctx.userId===session?.user?.id;}
 function checkIdentity(ctx){if(!isCurrent(ctx))throw new Error('login');}
 function authHeaders(ctx){return {apikey:SUPABASE_KEY,authorization:`Bearer ${ctx.token}`};}
-function setStatus(key,vars={},state=''){statusKey=key;statusVars=vars;statusState=state;safeText($('imageStatus'),t(key,vars));$('imageStatus').dataset.state=state;}
+function setStatus(key,vars={},state=''){statusKey=key;statusVars=vars;statusState=state;safeText($('imageStatus'),t(key,vars));$('imageStatus').dataset.state=state;const detail=$('providerErrorDetail');detail.hidden=!providerErrorDetail;if(providerErrorDetail)safeText(detail,`${t('providerErrorStatus',{status:providerErrorDetail.status})} · ${providerErrorDetail.body}${providerErrorDetail.truncated?` · ${t('providerErrorTruncated')}`:''}`);}
 function resetUrls(group){for(const name of group?[group]:Object.keys(objectUrls)){for(const url of objectUrls[name])URL.revokeObjectURL(url);objectUrls[name].clear();}}
 function makeUrl(blob,group){const url=URL.createObjectURL(blob);objectUrls[group].add(url);return url;}
 async function readJson(response){
   let value={};try{value=await response.json();}catch{throw Object.assign(new Error('network'),{uncertain:true});}
-  if(!response.ok){const error=new Error(String(value?.error||value?.code||'server'));error.status=response.status;error.quota=value?.quota;throw error;}
+  if(!response.ok){const error=new Error(String(value?.error||value?.code||'server'));error.status=response.status;error.quota=value?.quota;error.providerError=value?.provider_error;throw error;}
   return value;
 }
 async function request(url,options,ctx,{signal,timeout=30000,detached=false}={}){
@@ -227,7 +227,16 @@ async function auth(next){
   const guard=++epoch;run=null;session=next;quota=null;models=[];currentRecord=null;refs=[];records=[];cursor=null;total=0;loading=false;retrying=false;deleting=false;selecting=false;
   selectedIds.clear();liveRecords.clear();unsavedRecords.clear();historyRevision++;resultRevision++;historyRequest++;closePreview();closeHistory(false);resetUrls();
   $('imagePrompt').value='';$('promptLength').textContent=`0 / ${IMAGE_LIMITS.prompt}`;$('retryArchives').disabled=false;syncRunControls();
-  if(!next){setGate('gateLogin');return;}await loadCatalog(guard);
+  if(!next){providerErrorDetail=null;setStatus('statusReady');setGate('gateLogin');return;}await loadCatalog(guard);
+}
+async function syncServerStatus(record,ctx=identity()){
+  if(!record||record.userId!==ctx.userId||!record.slots?.some(slot=>['queued','running','uncertain'].includes(slot.status)))return;
+  try{
+    const data=await api('image_status',{request_id:record.id},ctx,{timeout:15000});if(!isCurrent(ctx))return;
+    updateQuota(data.quota);const bySlot=new Map((data.slots||[]).map(slot=>[slot.slot,slot]));let changed=false;
+    for(const slot of record.slots){const remote=bySlot.get(slot.slot);if(!remote)continue;if(remote.status!==slot.status&&['failed','cancelled','succeeded'].includes(remote.status)){slot.status=remote.status;slot.errorCode=remote.error_code||null;changed=true;}}
+    if(changed){record.status=record.images.length?'partial':record.slots.some(slot=>slot.status==='failed')?'failed':record.status;record.finishedAt=record.finishedAt||Date.now();await saveLocal(record);updateHistoryRecord(record);if(currentRecord?.id===record.id)renderCurrentRecord();void renderHistory();}
+  }catch{}
 }
 async function loadHistory(reset=false,guard=epoch){
   if(!session||loading)return;loading=true;const requestId=++historyRequest,ctx=identity();
@@ -242,6 +251,7 @@ async function loadHistory(reset=false,guard=epoch){
         try{await saveLocal(record);}catch{}await cancelBatch({requestId:record.id,ctx});
       }
       loaded.push(record);
+      await syncServerStatus(record,ctx);
     }
     if(guard!==epoch)return;records=reset?loaded:[...records,...loaded.filter(item=>!records.some(value=>value.id===item.id))];cursor=page.nextCursor;total=page.total;
     for(const record of unsavedRecords.values())if(record.userId===ctx.userId&&!records.some(item=>item.id===record.id)){records.unshift(record);total++;}
@@ -254,7 +264,7 @@ async function renderHistory(){
   $('historyEmpty').hidden=records.length>0;$('moreRecords').hidden=!cursor;$('selectRecords').hidden=records.length===0;$('selectAll').hidden=!selecting;$('deleteRecords').hidden=!selecting;
   $('selectRecords').textContent=t(selecting?'doneSelecting':'select');$('selectRecords').setAttribute('aria-pressed',String(selecting));
   for(const item of records){
-    const li=document.createElement('li');li.className='image-record-item';
+    const li=document.createElement('li');li.className=`image-record-item${selecting?' is-selecting':''}`;
     if(selecting){const box=document.createElement('input');box.type='checkbox';box.className='image-select-box';box.checked=selectedIds.has(item.id);box.setAttribute('aria-label',`${t('imageRecord')} · ${item.prompt}`);box.onchange=()=>{box.checked?selectedIds.add(item.id):selectedIds.delete(item.id);updateSelection();};li.append(box);}
     const button=document.createElement('button');button.type='button';button.className='image-record';button.setAttribute('aria-current',String(currentRecord?.id===item.id));
     button.onclick=()=>{if(selecting){selectedIds.has(item.id)?selectedIds.delete(item.id):selectedIds.add(item.id);updateSelection();void renderHistory();}else void showRecord(item.id);};
@@ -304,6 +314,7 @@ async function startGeneration(event){
   const active={ctx:identity(),requestId:crypto.randomUUID(),controller:new AbortController(),stopped:false,attempted:false};active.recordId=active.requestId;run=active;syncRunControls();
   const record=remember({id:active.requestId,userId:active.ctx.userId,prompt,modelId:item.id,modelName:item.display_name,options,count,createdAt:Date.now(),finishedAt:null,references:refs.map((value,index)=>({...value,assetId:`reference-${index}`})),images:[],slots:Array.from({length:count},(_,slot)=>({slot,status:'queued'})),status:'running',archivePending:true});
   let errorKey='',unknown=false;
+  providerErrorDetail=null;setStatus('statusReady');
   try{
     if(!await persistResult(record)){liveRecords.delete(record.id);unsavedRecords.delete(record.id);return;}
     updateHistoryRecord(record);currentRecord=record;renderCurrentRecord();void renderHistory();setProgress(active,'progressPreparing');
@@ -317,7 +328,7 @@ async function startGeneration(event){
       record.slots[slot].status='running';record.archivePending=true;if(!await persistResult(record)){record.slots[slot].status='cancelled';errorKey='statusStorage';break;}
       try{
         const response=await api('image_generate',{request_id:record.id,slot,model_id:item.id,prompt,options,references:referencePayload},active.ctx,{signal:active.controller.signal,timeout:125000});
-        checkIdentity(active.ctx);updateQuota(response.quota);
+        checkIdentity(active.ctx);updateQuota(response.quota);providerErrorDetail=null;
         const image={...await generatedImage(response.image),slot,assetId:`image-${slot}`,archived:response.archive?.ok===true};checkIdentity(active.ctx);
         record.images.push(image);if(response.archive?.ok===true)for(const ref of record.references)ref.archived=true;
         const uncertain=response.status==='uncertain';record.slots[slot]={slot,status:uncertain?'uncertain':'succeeded'};record.archivePending=true;
@@ -325,8 +336,9 @@ async function startGeneration(event){
         if(uncertain){unknown=true;break;}
       }catch(error){
         if(!isCurrent(active.ctx))return;if(error.quota)updateQuota(error.quota);
-        const knownRejection=error.status>=400&&error.status<500&&!['slot_unavailable','request_conflict'].includes(error.message);
-        unknown=!knownRejection;record.slots[slot]={slot,status:unknown?'uncertain':'failed',errorCode:unknown?'uncertain':error.message};errorKey=normalizeError(error);break;
+        if(error.quota)updateQuota(error.quota);
+        const knownRejection=(error.status>=400&&error.status<500&&!['slot_unavailable','request_conflict'].includes(error.message))||Boolean(error.providerError&&error.providerError.status>=400&&error.providerError.status<500);
+        unknown=!knownRejection;record.slots[slot]={slot,status:unknown?'uncertain':'failed',errorCode:unknown?'uncertain':error.message};errorKey=normalizeError(error);providerErrorDetail=error.providerError||null;break;
       }
     }
   }catch(error){if(isCurrent(active.ctx)){if(error.quota)updateQuota(error.quota);errorKey=normalizeError(error);}}
@@ -368,11 +380,10 @@ async function deleteSelected(){
   if(!(await ClubCommon.confirm({message:t('statusConfirmDelete',{count:ids.length}),danger:true}))||!isCurrent(ctx))return;
   deleting=true;syncRunControls();
   try{
-    for(const id of ids){checkIdentity(ctx);const record=liveRecords.get(id)||await imageStore.get(ctx.userId,id);if(!record||!await archiveRecord(record,ctx))throw new Error('archive');}
     checkIdentity(ctx);await imageStore.deleteMany(ctx.userId,ids);checkIdentity(ctx);
     for(const id of ids){liveRecords.delete(id);unsavedRecords.delete(id);}selectedIds.clear();selecting=false;
     if(ids.includes(currentRecord?.id))showEmpty();await loadHistory(true,ctx.epoch);setStatus('statusDeleted',{count:ids.length},'ok');
-  }catch(error){if(isCurrent(ctx))setStatus(error.message==='archive'?'statusDeleteArchive':'statusDeleteFailed',{},'error');}
+  }catch{if(isCurrent(ctx))setStatus('statusDeleteFailed',{},'error');}
   finally{if(isCurrent(ctx)){deleting=false;syncRunControls();}}
 }
 function setHistoryInert(open){
@@ -382,7 +393,7 @@ function setHistoryInert(open){
 function openHistory(){if(!mobile.matches)return;document.body.classList.add('history-open');$('historyBackdrop').hidden=false;$('historyToggle').setAttribute('aria-expanded','true');setHistoryInert(true);$('historyClose').focus();}
 function closeHistory(focus=true){const wasOpen=document.body.classList.contains('history-open');document.body.classList.remove('history-open');$('historyBackdrop').hidden=true;$('historyToggle').setAttribute('aria-expanded','false');setHistoryInert(false);if(focus&&wasOpen)$('historyToggle').focus();}
 function refreshLocalized(){for(const node of document.querySelectorAll('[data-lang-option]'))node.classList.toggle('is-active',node.dataset.langOption===ClubI18n.getLang());refreshGate();if(model())refreshModelControls();quotaSummary();setStatus(statusKey,statusVars,statusState);void renderHistory();if(currentRecord)renderCurrentRecord();}
-async function refreshQuota(){if(!session||document.hidden)return;const ctx=identity();try{const data=await api('image_catalog',{},ctx);if(isCurrent(ctx))updateQuota(data.quota);}catch{}}
+async function refreshQuota(){if(!session||document.hidden)return;const ctx=identity();try{const data=await api('image_catalog',{},ctx);if(isCurrent(ctx))updateQuota(data.quota);for(const record of records)await syncServerStatus(record,ctx);}catch{}}
 
 $('imageModel').addEventListener('change',refreshModelControls);
 $('imageResolution').addEventListener('change',()=>{updateDimensionsFromControls();$('swapDimensions').disabled=$('imageResolution').value==='auto';});
@@ -411,6 +422,6 @@ $('language').onclick=()=>ClubI18n.setLang(ClubI18n.getLang()==='zh'?'en':'zh');
 window.addEventListener('club:langchange',refreshLocalized);setTimeout(refreshLocalized,0);
 window.addEventListener('pagehide',()=>{if(run)stopGeneration();closePreview();resetUrls();});
 window.addEventListener('pageshow',()=>{refreshReferences();void renderHistory();if(currentRecord)renderCurrentRecord();void refreshQuota();});
-window.addEventListener('focus',()=>void refreshQuota());window.addEventListener('online',()=>{void refreshQuota();void retryPending();});
+window.addEventListener('focus',()=>void refreshQuota());window.addEventListener('online',()=>{void refreshQuota();void retryPending();});setInterval(()=>void refreshQuota(),60000);
 let authEvents=0;const initial=authEvents;client.auth.onAuthStateChange((_event,next)=>{authEvents++;setTimeout(()=>void auth(next),0);});
 client.auth.getSession().then(({data,error})=>{if(authEvents===initial)void auth(error?null:data.session);}).catch(()=>{if(authEvents===initial)void auth(null);});

@@ -84,6 +84,16 @@ def main():
                     raise AssertionError('Unsafe audit accepted')
             db.execute(SOURCE)  # Migration does not reset settings.
             assert call('chat_image_quota_get', user)['global']['limit'] == 3
+            # The per-account status action exposes server-side expiry to local history.
+            status_request = uuid.uuid4()
+            assert call('chat_image_begin', user, status_request, model, 1, digest, Jsonb({}))['allowed']
+            assert call('chat_image_claim', user, status_request, 0, digest)['allowed']
+            assert call('chat_image_dispatch', user, status_request, 0)['allowed']
+            db.execute("update chat_image_slots set expires_at=clock_timestamp()-interval '1 second' where request_id=%s", (status_request,))
+            status = call('chat_image_status_get', user, status_request)
+            assert status['slots'][0]['status'] == 'failed' and status['slots'][0]['error_code'] == 'timeout'
+            assert status['quota']['global']['used'] == 0
+            assert call('chat_image_expire') is None
             # Simultaneous full batches must not overbook either quota.
             def begin(_):
                 with connect() as conn:
@@ -114,10 +124,10 @@ def main():
             assert call('chat_image_begin', user, row2, model, 2, digest, Jsonb({}))['allowed']
             assert call('chat_image_claim', user, row2, 0, digest)['allowed']
             db.execute("update chat_image_slots set expires_at=clock_timestamp()-interval '1 second' where request_id=%s", (row2,))
-            assert call('chat_image_quota_get', user)['global']['used'] == 1
+            assert call('chat_image_quota_get', user)['global']['used'] == 0
             statuses = db.execute('select status from chat_image_slots where request_id=%s order by slot', (row2,)).fetchall()
-            assert statuses == [('uncertain',), ('cancelled',)]
-            assert not call('chat_image_finish', user, row2, 0, 'failed', 0, None, None)['allowed']
+            assert statuses == [('failed',), ('cancelled',)]
+            assert not call('chat_image_finish', user, row2, 0, 'succeeded', 1, None, None)['allowed']
             stats = call('chat_image_admin_get', actor, None, 1, 20, None, None)
             assert stats['total_images'] == 1 and stats['total'] == 4
             # A queued reservation cannot be dispatched after its accounting day;

@@ -809,7 +809,7 @@ html[data-theme="light"] .chat-theme-toggle .chat-icon-moon { display: block; }
   font-size: 14px;
 }
 
-.chat-message-body { display: grid; gap: 7px; min-width: 0; flex: 1 1 auto; }
+.chat-message-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; flex: 1 1 auto; }
 .chat-message.user .chat-message-body { align-items: flex-end; max-width: 78%; }
 
 .chat-message-head {
@@ -923,6 +923,8 @@ html[data-theme="light"] .chat-theme-toggle .chat-icon-moon { display: block; }
 
 /* 助手正文 */
 .chat-markdown {
+  min-width: 0;
+  max-width: 100%;
   padding: 14px 17px;
   border: 1px solid var(--chat-line);
   border-radius: 16px 16px 16px 5px;
@@ -989,6 +991,8 @@ html[data-theme="light"] .chat-theme-toggle .chat-icon-moon { display: block; }
 
 /* 代码块 */
 .chat-code {
+  min-width: 0;
+  max-width: 100%;
   margin: .95em 0;
   border: 1px solid var(--chat-line);
   border-radius: 12px;
@@ -1009,6 +1013,8 @@ html[data-theme="light"] .chat-theme-toggle .chat-icon-moon { display: block; }
 }
 .chat-code-copy {
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
   align-items: center;
   gap: 5px;
   padding: 4px 8px;
@@ -1022,7 +1028,8 @@ html[data-theme="light"] .chat-theme-toggle .chat-icon-moon { display: block; }
 }
 .chat-code-copy svg { width: 13px; height: 13px; }
 .chat-code-copy:hover { color: var(--chat-text); border-color: var(--chat-line); background: var(--chat-surface-2); }
-.chat-code pre { margin: 0; padding: 13px 15px; overflow-x: auto; background: transparent; border: 0; border-radius: 0; }
+.chat-code-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-code pre { min-width: 0; max-width: 100%; margin: 0; padding: 13px 15px; overflow-x: auto; background: transparent; border: 0; border-radius: 0; }
 .chat-code pre code { padding: 0; border: 0; background: transparent; font-size: 13px; line-height: 1.6; }
 .chat-markdown pre {
   padding: 13px 15px;

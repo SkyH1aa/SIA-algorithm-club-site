@@ -189,6 +189,11 @@ function providerConfig(payload, current) {
   requireThat(payload.id == null || uuid(payload.id));
   const api_protocol = payload.api_protocol === undefined ? current?.api_protocol ?? 'auto' : payload.api_protocol;
   requireThat(['auto','responses','messages','chat'].includes(api_protocol));
+  const is_opencode = payload.is_opencode === undefined ? current?.is_opencode ?? false : payload.is_opencode;
+  const session = payload.opencode_session_id === undefined ? current?.opencode_session_id ?? null : payload.opencode_session_id;
+  requireThat(typeof is_opencode === 'boolean' && (session === null || typeof session === 'string'), 'opencode_session');
+  const opencode_session_id = typeof session === 'string' ? session.trim() || null : null;
+  requireThat(opencode_session_id === null || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(opencode_session_id), 'opencode_session');
   let url;
   try { url = new URL(payload.base_url); } catch { throw new MockError('provider_url'); }
   // Syntactic check only; no DNS lookup and no connection is ever made.
@@ -197,7 +202,7 @@ function providerConfig(payload, current) {
   const name = text(payload.secret_name,90,true);
   requireThat(/^CHAT_KEY_[A-Z0-9_]{1,80}$/.test(name),'secret_name');
   requireThat(payload.auth_header === undefined || ['authorization','x-api-key'].includes(payload.auth_header));
-  return {id:payload.id || randomUUID(),name:text(payload.name,80,true),label:text(payload.label,120) || '',base_url:`${url.origin}${url.pathname.replace(/\/+$/,'')}`,api_protocol,secret_name:name,auth_header:payload.auth_header || 'authorization',enabled:payload.enabled === undefined ? true : Boolean(payload.enabled),updated_at:new Date().toISOString(),deleted_at:null};
+  return {id:payload.id || randomUUID(),name:text(payload.name,80,true),label:text(payload.label,120) || '',base_url:`${url.origin}${url.pathname.replace(/\/+$/,'')}`,api_protocol,is_opencode,opencode_session_id,secret_name:name,auth_header:payload.auth_header || 'authorization',enabled:payload.enabled === undefined ? true : Boolean(payload.enabled),updated_at:new Date().toISOString(),deleted_at:null};
 }
 function modelConfig(payload, providers, current) {
   requireThat(payload.id == null || uuid(payload.id));
@@ -552,6 +557,7 @@ export function createMockServer({testPort = false, now = () => new Date(), usag
     record(meta);
     try {
       requireThat(ACTIONS.includes(payload.action),'action');
+      if (['respond','assistant_respond','assistant_compact'].includes(payload.action) && payload.conversation_id !== undefined) requireThat(uuid(payload.conversation_id),'input');
       if (PROXY_ACTIONS.includes(payload.action)) keys(payload,['action',...PROXY_INPUTS[payload.action]]);
       if (Object.hasOwn(assistantInputs,payload.action)) keys(payload,['action',...assistantInputs[payload.action]]);
       const account = authenticate(req,payload.action.startsWith('admin_') || payload.action.startsWith('assistant_admin_'));
