@@ -17,6 +17,8 @@ let calls = 0, releases = 0, admissions = 0, body: Uint8Array, signal: AbortSign
 let endpoint = 'responses', expectedUrl = '', expectedVersion = '2023-06-01', expectedBeta: string | null = null;
 let modelIds: unknown = ['alpha', 'vendor/beta'], modelIds2: unknown = ['other'];
 let listMode = false, dnsCalls = 0, failRelease = false, failAdmission = false;
+let expectedMetadata: Record<string, string> = {}, responseHeaders: Record<string, string> = {};
+let responseChunkSize = 1, responseCancelled = false, cancelHangs = false;
 let responseBytes = new TextEncoder().encode('{ "output": [], "opaque": "你好" }');
 const fetchOriginal = globalThis.fetch, dnsOriginal = Deno.resolveDns;
 Deno.resolveDns = ((_: string, family: string) => {
@@ -56,11 +58,13 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   assert.equal(h.get('content-type'), 'application/json');
   assert.equal(h.get('accept'), 'application/json, text/event-stream');
   assert.equal(h.get('accept-encoding'), 'identity');
-  assert.equal([...h].length, (endpoint === 'messages' ? 5 : 4) + Number(expectedBeta !== null));
+  for (const [name, value] of Object.entries(expectedMetadata)) assert.equal(h.get(name), value);
+  assert.equal([...h].length, (endpoint === 'messages' ? 5 : 4) + Number(expectedBeta !== null) + Object.keys(expectedMetadata).length);
   for (const name of ['cookie', 'apikey', 'x-supabase-api-version', 'x-client-info', 'anthropic-dangerous-direct-browser-access', 'x-forwarded-authorization']) assert.equal(h.get(name), null);
   return new Response([204,205,304].includes(status) ? null : new ReadableStream<Uint8Array>({
-    pull(c) { if (hang) return new Promise(() => {}); if (responseBytes.length) { c.enqueue(responseBytes.slice(0,1)); responseBytes = responseBytes.slice(1); } else c.close(); }
-  }), { status, headers: { 'content-type': contentType, 'set-cookie': 'secret', server: 'private', location: 'https://private.example', 'x-debug-key': 'secret' } });
+    pull(c) { if (hang) return new Promise(() => {}); if (responseBytes.length) { c.enqueue(responseBytes.slice(0,responseChunkSize)); responseBytes = responseBytes.slice(responseChunkSize); } else c.close(); },
+    cancel() { responseCancelled = true; if (cancelHangs) return new Promise(() => {}); }
+  }), { status, headers: { 'content-type': contentType, 'set-cookie': 'secret', server: 'private', location: 'https://private.example', 'x-debug-key': 'secret', ...responseHeaders } });
 }) as typeof fetch;
 function request(raw: BodyInit = '{ "model":"untouched", "tools":[{"type":"web_search"}], "stream":false }', headers: Record<string,string | null | undefined> = {}, path = `/${RID}/v1/responses`, method = 'POST', abortSignal?: AbortSignal) {
   const h = new Headers({ authorization: `Bearer ${key}`, 'content-type': 'application/json', cookie: 'client-cookie', apikey: 'client-supabase-key' });
@@ -72,6 +76,7 @@ async function test(name: string, run: () => Promise<void>) {
   calls=0; releases=0; admissions=0; status=200; contentType='application/json'; admission='ok'; base='https://vendor.example.com/v1'; dns='public'; hang=false; delayAdmission=0; networkError=false;
   endpoint='responses'; expectedUrl=''; expectedVersion='2023-06-01'; expectedBeta=null;
   listMode=false; dnsCalls=0; failRelease=false; failAdmission=false; modelIds=['alpha', 'vendor/beta']; modelIds2=['other'];
+  expectedMetadata={}; responseHeaders={}; responseChunkSize=1; responseCancelled=false; cancelHangs=false;
   responseBytes = new TextEncoder().encode('{ "output": [], "opaque": "你好" }');
   Deno.env.delete('CHAT_PROXY_TIMEOUT_MS'); Deno.env.delete('CHAT_PROXY_KEY_CONCURRENCY'); Deno.env.delete('CHAT_PROXY_CORS_ORIGINS');
   await run(); n++; console.log(`PASS ${name}`);
@@ -89,9 +94,90 @@ try {
     contentType='text/event-stream'; responseBytes=new TextEncoder().encode('data: not-json\r\n\r\ndata: {"delta":"你好"}\n\n');
     const expected=responseBytes.slice(); const r=await handler(request()); assert.deepEqual(new Uint8Array(await r.arrayBuffer()),expected); assert.equal(releases,1);
   });
-  await test('non-2xx retains status but sanitizes body and headers', async () => {
+  await test('non-2xx retains status without exposing unrecognized JSON or arbitrary headers', async () => {
     for (const s of [401,429,500,304]) { status=s; const r=await handler(request()); assert.equal(r.status,s); assert.doesNotMatch(await r.text(),/opaque|private|secret/); assert.equal(r.headers.get('location'),null); }
     assert.equal(releases,4);
+  });
+  await test('provider JSON errors retain useful message, type, code, param and request ID on native endpoints', async () => {
+    for (const native of ['responses', 'responses/compact', 'messages', 'chat/completions']) {
+      endpoint = native; status = 403;
+      const message = '本站 OpenAI 模型仅支持最新官方交互式编程客户端使用，请升级客户端至最新版本后重试';
+      responseBytes = new TextEncoder().encode(JSON.stringify({ error: { message, type: 'permission_error', code: 'client_not_allowed', param: null, debug: 'private upstream-secret' }, request: { authorization: 'Bearer upstream-secret' } }));
+      responseHeaders = { 'x-request-id': 'provider-request-123', 'retry-after': '30', 'x-should-retry': 'false' };
+      const r = await handler(request('{}', {}, `/${RID}/v1/${native}`));
+      assert.equal(r.status, 403);
+      assert.deepEqual(await r.json(), { error: { message, type: 'permission_error', code: 'client_not_allowed', param: null, upstream_status: 403, request_id: 'provider-request-123' } });
+      assert.equal(r.headers.get('x-request-id'), 'provider-request-123'); assert.equal(r.headers.get('retry-after'), '30');
+      assert.equal(r.headers.get('x-should-retry'), 'false'); assert.match(r.headers.get('access-control-expose-headers')!, /x-request-id/);
+      for (const name of ['set-cookie','location','server','x-debug-key']) assert.equal(r.headers.get(name), null);
+    }
+    assert.equal(releases, 4);
+  });
+  await test('top-level JSON, JSON error strings, plain text and HTML errors are readable', async () => {
+    status = 429;
+    for (const [type, raw, expected] of [
+      ['application/json', '{"message":"额度不足","code":1002,"type":"quota_error"}', '额度不足'],
+      ['text/plain', '{"error":"模型不可用"}', '模型不可用'],
+      ['application/problem+json', '{"detail":"请求速率过快"}', '请求速率过快'],
+      ['text/plain', 'Too many requests. Try again later.', 'Too many requests. Try again later.'],
+      ['text/html', '<html><style>.hidden{display:none}</style><script>alert("private")</script><body><h1>Forbidden</h1><p>Client &amp; version rejected</p></body></html>', 'Forbidden Client & version rejected'],
+    ]) {
+      contentType = type; responseBytes = new TextEncoder().encode(raw);
+      const r = await handler(request()); assert.equal(r.status, 429); const data = await r.json();
+      assert.equal(data.error.message, expected); assert.equal(data.error.upstream_status, 429);
+      if (raw.includes('1002')) { assert.equal(data.error.code, 1002); assert.equal(data.error.type, 'quota_error'); }
+    }
+    assert.equal(releases, 5);
+  });
+  await test('diagnostics redact provider and proxy credentials, URLs and authorization before returning them', async () => {
+    status = 401;
+    const credential = 'sk-otherkey1234567890';
+    const message = `Invalid key: upstream-secret; proxy ${key}; Bearer other-token-value; api_key="hidden key"; ${credential}; https://vendor.example.com/private?token=abc`;
+    responseBytes = new TextEncoder().encode(JSON.stringify({ error: { message, type: 'upstream-secret', code: key, param: 'https://private.example/request' }, debug: 'do not return me' }));
+    responseHeaders = { 'x-request-id': 'upstream-secret', 'x-codex-turn-state': key };
+    const r = await handler(request()); const raw = await r.text();
+    assert.equal(r.status, 401); assert.match(JSON.parse(raw).error.message, /Invalid key/);
+    for (const secret of ['upstream-secret',key,'other-token-value','hidden key',credential,'vendor.example.com','private.example','do not return me']) assert.ok(!raw.includes(secret), secret);
+    assert.equal(r.headers.get('x-request-id'), null); assert.equal(r.headers.get('x-codex-turn-state'), null);
+    assert.equal(releases, 1);
+  });
+  await test('oversized, malformed and empty error bodies preserve HTTP status with bounded fallback', async () => {
+    status = 502; responseChunkSize = 65536;
+    for (const [raw, headers, truncated] of [
+      ['x'.repeat(32769), {}, true],
+      ['upstream-secret', {'content-length':'999999'}, true],
+      ['{"error":{"message":"upstream-secret"', {}, false],
+      ['', {}, false],
+    ] as Array<[string, Record<string,string>, boolean]>) {
+      responseBytes = new TextEncoder().encode(raw); responseHeaders = headers;
+      const r = await handler(request()); const data = await r.json();
+      assert.equal(r.status, 502); assert.equal(data.error.message, 'Provider returned HTTP 502.');
+      assert.equal(data.error.truncated === true, truncated);
+    }
+    responseHeaders = {}; responseBytes = new TextEncoder().encode(JSON.stringify({error:{message:'x'.repeat(5000)+'upstream-secret'}}));
+    const long = await (await handler(request())).json();
+    assert.equal(long.error.message.length, 4096); assert.equal(long.error.truncated, true);
+    assert.equal(releases, 5);
+  });
+  await test('error body deadline cancels pending reads and releases even when cancellation hangs', async () => {
+    Deno.env.set('CHAT_PROXY_TIMEOUT_MS','20'); status=403; hang=true; cancelHangs=true;
+    const r=await handler(request()); assert.equal(r.status,504); assert.equal((await r.json()).error.code,'timeout');
+    assert.equal(responseCancelled,true); assert.equal(signal!.aborted,true); assert.equal(releases,1);
+  });
+  await test('diagnostic read deadline retains upstream status and releases before the overall request deadline', async () => {
+    Deno.env.set('CHAT_PROXY_TIMEOUT_MS','10000'); status=403; hang=true; cancelHangs=true;
+    const r=await handler(request()); assert.equal(r.status,403);
+    assert.equal((await r.json()).error.message,'Provider returned HTTP 403.');
+    assert.equal(responseCancelled,true); assert.equal(signal!.aborted,false); assert.equal(releases,1);
+  });
+  await test('client abort interrupts an upstream error read and releases admission once', async () => {
+    status=403; hang=true; cancelHangs=true;
+    const client=new AbortController();
+    const pending=handler(request('{}',{},`/${RID}/v1/responses`,'POST',client.signal));
+    const cancelTimer=setTimeout(()=>client.abort(),100);
+    const r=await pending; clearTimeout(cancelTimer); assert.equal(r.status,504); assert.equal(calls,1);
+    assert.equal((await r.json()).error.code,'timeout');
+    assert.equal(responseCancelled,true); assert.equal(signal!.aborted,true); assert.equal(releases,1);
   });
   await test('204 and 205 empty success', async () => { for (const s of [204,205]) { status=s; const r=await handler(request()); assert.equal(r.status,s); assert.equal(await r.text(),''); } assert.equal(releases,2); });
   await test('HTML success is rejected', async () => { contentType='text/html'; assert.equal((await handler(request())).status,502); assert.equal(releases,1); });
@@ -228,29 +314,67 @@ try {
   });
   await test('base and explicit endpoint URLs normalize before selecting each native endpoint', async () => {
     for (const prefix of ['/v1', '/gateway/provider/v1', '']) {
-      for (const suffix of ['', '/responses', '/messages', '/message', '/chat/completions']) {
+      for (const suffix of ['', '/responses', '/responses/compact', '/messages', '/message', '/chat/completions']) {
         base = `https://vendor.example.com${prefix}${suffix}/`;
         assert.equal(await proxyBase(base), `https://vendor.example.com${prefix}`);
-        for (const native of ['responses', 'messages', 'chat/completions']) {
+        for (const native of ['responses', 'responses/compact', 'messages', 'chat/completions']) {
           endpoint = native; expectedUrl = `https://vendor.example.com${prefix}/${native}`;
           const r = await handler(request('{}', {}, `/${RID}/v1/${native}`));
           assert.equal(r.status, 200); await r.arrayBuffer();
         }
       }
     }
-    assert.equal(calls, 45); assert.equal(releases, 45);
+    assert.equal(calls, 72); assert.equal(releases, 72);
   });
-  await test('preflight allows only native credential/version/beta headers on canonical and alias paths', async () => {
-    for (const native of ['responses', 'chat/completions', 'messages', 'message']) {
+  await test('preflight allows native credentials, versions and bounded client metadata on canonical and alias paths', async () => {
+    for (const native of ['responses', 'responses/compact', 'chat/completions', 'messages', 'message']) {
       const r = await handler(request('{}', { origin: 'https://allowed.example' }, `/${RID}/v1/${native}`, 'OPTIONS'));
       assert.equal(r.status, 204);
       const claude = native === 'messages' || native === 'message';
-      assert.equal(r.headers.get('access-control-allow-headers'), claude ? 'authorization, content-type, x-api-key, anthropic-version, anthropic-beta' : 'authorization, content-type, openai-beta');
+      const allowed = r.headers.get('access-control-allow-headers')!.split(', ');
+      for (const name of ['authorization','content-type','user-agent','x-stainless-package-version']) assert.ok(allowed.includes(name));
+      for (const name of claude ? ['x-api-key','anthropic-version','anthropic-beta'] : ['openai-beta','originator','session-id','thread-id','session_id','x-codex-turn-state']) assert.ok(allowed.includes(name));
+      for (const name of ['cookie','apikey','x-forwarded-authorization','chatgpt-account-id']) assert.ok(!allowed.includes(name));
       assert.equal(r.headers.get('access-control-allow-credentials'), null);
       for (const suffix of ['/', '?target=x']) assert.equal((await handler(request('{}', {}, `/${RID}/v1/${native}${suffix}`))).status, 404);
       assert.equal((await handler(request('{}', {}, `/${RID}/v1/${native}`, 'GET'))).status, 405);
     }
     assert.equal(calls, 0); assert.equal(admissions, 0);
+  });
+  await test('current and legacy official-client metadata reach upstream unchanged without synthesizing identity', async () => {
+    for (const native of ['responses', 'responses/compact', 'chat/completions']) {
+      endpoint = native;
+      expectedMetadata = {
+        'user-agent':'codex_cli_rs/0.0.0-test (test OS)', originator:'codex_cli_rs', version:'0.0.0-test',
+        'session-id':'session-new', 'thread-id':'thread-new', session_id:'session-legacy', conversation_id:'conversation-legacy',
+        'x-client-request-id':'client-request-1', 'x-codex-turn-state':'routing-state-1',
+        'x-codex-turn-metadata':'{"turn_id":"turn-1"}', 'x-codex-beta-features':'feature-a',
+        'x-codex-exclude':'tools', 'x-codex-exclude-stream-fields':'delta.sequence_number',
+        'x-stainless-package-version':'test-sdk',
+      };
+      const raw = '{ "model":"unchanged", "tools":[{"type":"function","name":"test"}], "stream":true, "new_official_field":123 }';
+      const r = await handler(request(raw, { ...expectedMetadata, 'chatgpt-account-id':'private-account', 'x-oai-attestation':'private-attestation' }, `/${RID}/v1/${native}`));
+      assert.equal(r.status,200); assert.equal(new TextDecoder().decode(body),raw); await r.text();
+    }
+    expectedMetadata={}; endpoint='responses';
+    await (await handler(request())).text(); // The fetch mock's exact header count proves no synthetic client identity.
+    assert.equal(releases,4);
+  });
+  await test('oversized client metadata is rejected before an upstream request', async () => {
+    for (const headers of [
+      {'user-agent':'x'.repeat(4097)},
+      {'x-codex-turn-metadata':'x'.repeat(4097)},
+      Object.fromEntries(['user-agent','originator','version','session-id','thread-id'].map(name=>[name,'x'.repeat(4096)])),
+    ]) assert.equal((await handler(request('{}',headers))).status,400);
+    assert.equal(calls,0); assert.equal(releases,3);
+  });
+  await test('SSE preserves response bytes and returns sticky routing state for the next request', async () => {
+    contentType='text/event-stream'; const raw='data: {"type":"response.created"}\n\ndata: [DONE]\n\n';
+    responseBytes=new TextEncoder().encode(raw); responseHeaders={'x-codex-turn-state':'opaque-routing-state','x-request-id':'provider-req','retry-after-ms':'250'};
+    const first=await handler(request()); assert.equal(await first.text(),raw);
+    assert.equal(first.headers.get('x-codex-turn-state'),'opaque-routing-state'); assert.equal(first.headers.get('retry-after-ms'),'250');
+    expectedMetadata={'x-codex-turn-state':first.headers.get('x-codex-turn-state')!};
+    const next=await handler(request('{}',expectedMetadata)); await next.text(); assert.equal(next.status,200); assert.equal(releases,2);
   });
   await test('revoked routes, busy leases, deadlines, redirects and stream cancellation cover new endpoints', async () => {
     for (const native of ['messages', 'chat/completions', 'message']) {
@@ -375,7 +499,9 @@ try {
       'authorization', 'x-api-key', 'content-type', 'openai-beta', 'anthropic-version', 'anthropic-beta',
       'anthropic-dangerous-direct-browser-access', 'x-stainless-lang', 'x-stainless-package-version',
       'x-stainless-os', 'x-stainless-arch', 'x-stainless-runtime', 'x-stainless-runtime-version',
-      'x-stainless-retry-count', 'x-stainless-timeout', 'x-app', 'user-agent'
+      'x-stainless-retry-count', 'x-stainless-timeout', 'x-app', 'user-agent',
+      'originator', 'version', 'session-id', 'thread-id', 'session_id', 'conversation_id', 'x-client-request-id',
+      'x-codex-turn-state', 'x-codex-turn-metadata', 'x-codex-beta-features', 'x-codex-exclude', 'x-codex-exclude-stream-fields'
     ];
     const preflightHeaders = { 'access-control-request-method': 'GET', 'access-control-request-headers': sdkHeaders.join(', ') };
     const preflight = await handler(request('{}', { ...preflightHeaders, origin: 'https://allowed.example' }, path, 'OPTIONS'));

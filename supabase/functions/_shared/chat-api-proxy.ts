@@ -5,17 +5,27 @@ export class ProxyError extends Error {
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const ROUTE_FIELDS = 'id,name,base_url,secret_name,enabled,deleted_at,version,created_at,updated_at';
 export const KEY_FIELDS = 'id,route_id,label,key_prefix,key_last4,enabled,revoked_at,version,created_at';
-export type ProxyEndpoint = 'responses' | 'messages' | 'chat/completions' | 'models';
+export type ProxyEndpoint = 'responses' | 'responses/compact' | 'messages' | 'chat/completions' | 'models';
+// Preserve the caller's real SDK/client metadata. Never synthesize a Codex
+// identity or pin a client version: provider access policies still apply.
+const PROXY_SDK_HEADERS = [
+  'user-agent', 'x-app', 'x-stainless-lang', 'x-stainless-package-version',
+  'x-stainless-os', 'x-stainless-arch', 'x-stainless-runtime', 'x-stainless-runtime-version',
+  'x-stainless-retry-count', 'x-stainless-timeout',
+];
+const PROXY_CODEX_HEADERS = [
+  'originator', 'version', 'session-id', 'thread-id', 'session_id', 'conversation_id',
+  'x-client-request-id', 'x-codex-turn-state', 'x-codex-turn-metadata',
+  'x-codex-beta-features', 'x-codex-exclude', 'x-codex-exclude-stream-fields',
+];
 export function proxyAllowedHeaders(endpoint: ProxyEndpoint): string[] {
   if (endpoint === 'models') return [
     'authorization', 'x-api-key', 'content-type', 'openai-beta', 'anthropic-version', 'anthropic-beta',
-    'anthropic-dangerous-direct-browser-access', 'x-stainless-lang', 'x-stainless-package-version',
-    'x-stainless-os', 'x-stainless-arch', 'x-stainless-runtime', 'x-stainless-runtime-version',
-    'x-stainless-retry-count', 'x-stainless-timeout', 'x-app', 'user-agent'
+    'anthropic-dangerous-direct-browser-access', ...PROXY_SDK_HEADERS, ...PROXY_CODEX_HEADERS
   ];
   return endpoint === 'messages'
-    ? ['authorization', 'content-type', 'x-api-key', 'anthropic-version', 'anthropic-beta']
-    : ['authorization', 'content-type', 'openai-beta'];
+    ? ['authorization', 'content-type', 'x-api-key', 'anthropic-version', 'anthropic-beta', ...PROXY_SDK_HEADERS]
+    : ['authorization', 'content-type', 'openai-beta', ...PROXY_SDK_HEADERS, ...PROXY_CODEX_HEADERS];
 }
 export function proxyKey(request: Request, endpoint: ProxyEndpoint): string {
   const authorization = request.headers.get('authorization');
@@ -46,6 +56,14 @@ export function proxyHeaders(request: Request, secret: string, endpoint: ProxyEn
     const token = endpoint === 'messages' ? /^[A-Za-z0-9][A-Za-z0-9._-]*$/ : /^[A-Za-z0-9][A-Za-z0-9._-]*(?:=[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
     if (beta.length > 1024 || !beta.split(',').every(value => token.test(value.trim()))) throw new ProxyError('header', 400);
     headers.set(betaName, beta);
+  }
+  let metadataBytes = 0;
+  for (const name of [...PROXY_SDK_HEADERS, ...(endpoint === 'messages' ? [] : PROXY_CODEX_HEADERS)]) {
+    const value = request.headers.get(name);
+    if (value === null) continue;
+    metadataBytes += value.length;
+    if (!value || value.length > 4096 || metadataBytes > 16384 || /[^\x20-\x7e]/.test(value)) throw new ProxyError('header', 400);
+    headers.set(name, value);
   }
   return headers;
 }
@@ -81,7 +99,7 @@ export async function proxyBase(value: unknown): Promise<string> {
   try { ownHost = new URL(Deno.env.get('SUPABASE_URL') || '').hostname; } catch { /* no configuration */ }
   // Saved routes may name any native endpoint. Retain the provider's base
   // prefix (including /v1), then let each request select its own native path.
-  const path = u.pathname.replace(/\/+$/, '').replace(/\/(?:responses|messages|message|chat\/completions)$/, '');
+  const path = u.pathname.replace(/\/+$/, '').replace(/\/(?:responses(?:\/compact)?|messages|message|chat\/completions)$/, '');
   let decodedPath: string;
   try { decodedPath = decodeURIComponent(path); } catch { throw new ProxyError('provider_url', 400); }
   if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (u.port && u.port !== '443') || !host.includes('.') || host.endsWith('.') || host.includes(':') || host === ownHost || /(^|\.)(localhost|local|internal|test|invalid)$|(^|\.)home\.arpa$/i.test(host) || /(^|\/)(response|responses)$/i.test(decodedPath) || /chat-api-proxy/i.test(decodedPath)) throw new ProxyError('provider_url', 400);

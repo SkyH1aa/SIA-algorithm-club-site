@@ -2,6 +2,34 @@
 
 此目录包含 Chat 多协议支持、供应商独立图片协议与生图配置、供应商模型发现、已撤销代理路由/密钥彻底删除、usage90day 及 Mingshen Harness 下载配置所需的完整后端文件。执行网页部署不需要安装或运行 PowerShell、Supabase CLI、Deno 或构建命令；维护者已生成可全文粘贴的文件。SQL 和函数操作在 Supabase 网页 Dashboard 完成，静态前端另按网站原有方式发布。
 
+## 代理错误详情与官方客户端兼容更新
+
+本节只升级已经部署的对外代理。修复两处代理行为：非 2xx 响应不再丢弃供应商的错误消息；真实客户端的身份、版本、会话和轮次头不再被过窄的白名单删除。**本次只需重新部署 `chat-api-proxy`，无需 SQL、修改 Secret、重新创建路由或密钥，也不需要前端更新。** 下方旧功能的完整安装步骤不适用于本次增量。
+
+1. 在 Supabase Dashboard 打开 **Edge Functions → chat-api-proxy → Code → index.ts**。
+2. 用本目录 [chat-api-proxy-dashboard-index.ts](chat-api-proxy-dashboard-index.ts) 的**全部内容**替换原文件，点击 **Deploy updates**，等待成功。共享代码已经内联，不要粘贴含 `../_shared` 相对导入的开发源码。保持已有 Secrets、CORS、函数鉴权及网关 JWT 配置；代理仍由原有 `cap_` 密钥鉴权。
+3. 用原客户端、原代理地址和原 `cap_` 密钥重试。上游拒绝时现在会收到其 HTTP 状态，以及脱敏后的 `error.message`、`error.type`、`error.code`、可用的 `param` 和请求 ID；例如 `client_not_allowed` 将直接显示，不再统一变成 `upstream_error`。正常 JSON / SSE 仍逐字节转发。
+4. 在 GitHub Desktop 选择网站仓库和实际使用分支，核对变更后 **Commit → Push origin** 保存源码与网页部署包。推送不会自动更新 Supabase Edge Function。前端无需为这次修复重新发布。
+
+针对 `client_not_allowed`，请使用供应商允许的官方交互式客户端及其真实版本。代理现在原样转发 `User-Agent`、`originator`、`version`、新版 `session-id` / `thread-id`、旧版 `session_id` / `conversation_id` 以及受限的 `x-codex-*` 会话和轮次元数据，并把上游 `x-codex-turn-state` 返回客户端，避免正常官方客户端因代理丢头被误判。缺失身份头时不会伪造官方身份或版本，供应商自身的客户端白名单、账户权限和模型限制仍可能返回 403。
+
+支持 Responses 的 HTTP / SSE 传输，另增加原生 `POST /v1/responses/compact` 兼容需要独立压缩接口的客户端；不转换、删减或补造请求字段。官方 Codex 自定义 provider 可按下例使用现有路由，`model` 保留供应商支持的实际 ID，密钥放在本机环境变量中：
+
+```toml
+model_provider = "club_proxy"
+
+[model_providers.club_proxy]
+name = "Club Proxy"
+base_url = "https://<project-ref>.supabase.co/functions/v1/chat-api-proxy/<route-uuid>/v1"
+env_key = "CLUB_PROXY_KEY"
+wire_api = "responses"
+supports_websockets = false
+```
+
+当前代理没有 WebSocket 桥接，以上配置选择客户端支持的 HTTP / SSE 路径；不要为解决客户端校验错误手工填写假版本或他人的身份/认证头。配置字段见 [官方 Codex 配置参考](https://developers.openai.com/codex/config-reference/)，会话头和轮次路由参照 [官方会话头实现](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/requests/headers.rs) 与 [官方客户端实现](https://github.com/openai/codex/blob/main/codex-rs/core/src/client.rs)。
+
+错误读取最多 32 KiB、5 秒，并受整条代理请求期限约束；返回消息最多 4096 字符。只提取错误诊断字段，过滤已知供应商/代理密钥、认证信息及 URL，不返回任意 debug 字段、Cookie 或 Location。超大、畸形、空或不可读正文会保留上游 HTTP 状态并使用安全兜底，截断时标记 `truncated`。诊断文本不写日志或数据库。成功正文及 SSE 中已有的供应商错误事件仍按原样转发，不能视为全文脱敏。本地回归完全模拟网络，没有部署线上函数或调用真实供应商；本修复消除代理丢信息造成的问题，不承诺供应商接受所有客户端。
+
 ## 本次修复：代码框复制按钮与 OpenCode 会话
 
 本节用于已有 AIChat 的本次增量更新。代码框现在把长行限制在代码正文内横向滚动，复制按钮留在代码框工具栏。供应商表单新增“此供应商为 OpenCode”与可选 Session ID 前缀；后端为 OpenCode 请求补充 `x-opencode-session` 和本站 `User-Agent`。同一用户的同一对话在续聊、重试、编辑重发和压缩时保持会话标识，新建对话会生成另一标识。直接使用 `opencode.ai` 的已有供应商自动识别；中转域名需要手动勾选。这个选项用于供应商管理中的文字 Chat 与小Bru助手，不扩展“对外 API 代理”和“私人自定义模型”的配置。
@@ -344,12 +372,13 @@ JSON 必须是对象，未知键拒绝。只有 enabled 可以有 `budget_tokens
 路由中填供应商 HTTPS 版本根地址（例如 `https://api.anthropic.com/v1`）及 Secret 引用名。对外使用以下接口，模型 ID 和请求格式由客户端按原生协议提供：
 
 - `https://<项目>.supabase.co/functions/v1/chat-api-proxy/<路由UUID>/v1/responses`
+- `https://<项目>.supabase.co/functions/v1/chat-api-proxy/<路由UUID>/v1/responses/compact`
 - `https://<项目>.supabase.co/functions/v1/chat-api-proxy/<路由UUID>/v1/messages`
 - `https://<项目>.supabase.co/functions/v1/chat-api-proxy/<路由UUID>/v1/chat/completions`
 
 代理不会把一种原生请求转换成另一种；Claude 上游应使用 Messages 接口。OpenAI SDK 的 baseURL 填到 `/v1`，Anthropic SDK 会自行附加 `/v1/messages`，因此其 baseURL 填到 `<路由UUID>`，不带末尾 `/v1`。
 
-代理访问密钥是管理页生成的一次明文 `cap_…`，不是供应商 Key。三条接口均可用 Bearer，Messages 还支持 `x-api-key`。默认 Anthropic 版本头为 `2023-06-01`。上线前自行核对上游代理/转授权许可、工具和远程资源权限及预算。
+代理访问密钥是管理页生成的一次明文 `cap_…`，不是供应商 Key。以上 POST 接口均可用 Bearer，Messages 还支持 `x-api-key`。默认 Anthropic 版本头为 `2023-06-01`。上线前自行核对上游代理/转授权许可、工具和远程资源权限及预算。
 
 ## 已撤销路由与密钥的彻底删除
 

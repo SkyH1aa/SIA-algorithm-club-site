@@ -4,6 +4,12 @@
 
 成员页、管理页、Edge Function、Chat SQL 和本地 mock 均已实现。本次只完成本地开发检查和文档核对：没有部署 Edge Function、执行线上 SQL、调用供应商、提交或 push。上线付费验收需要站点所有者自行授权并执行。
 
+## 代理错误详情与官方客户端兼容更新
+
+对外代理现在保留上游错误 HTTP 状态并返回脱敏后的具体 `message`、`type`、`code` 和可用的请求 ID；不再把所有供应商错误都改写为通用 `upstream_error`。同时保留真实客户端的身份、版本、会话与轮次信息，兼容新版 `session-id` / `thread-id` 和旧版 `session_id` / `conversation_id`，避免官方客户端因代理丢头触发 `client_not_allowed`。新增原生 `POST /v1/responses/compact`，正常请求和 JSON / SSE 正文继续逐字节转发。
+
+已有当前代理只需在 Supabase 网页把 [代理完整部署包](chat-deployment/chat-api-proxy-dashboard-index.ts) 全文替换到 `chat-api-proxy` 的 `index.ts` 并部署；不改 SQL、Secret、路由或密钥，不要求更新前端。GitHub Desktop 的 Commit / Push 用于保存源码，不会自动部署函数。完整操作、官方 Codex 的 HTTP / SSE 配置及访问限制说明见 [本次代理更新指南](chat-deployment/README.md#代理错误详情与官方客户端兼容更新)。不会伪造官方客户端身份或固定版本，无法代替上游授予访问权限，不能保证所有供应商 403 消失。
+
 ## 代码框复制按钮与 OpenCode 会话更新
 
 本次修复代码长行挤出复制按钮的问题，并给供应商增加 OpenCode 勾选与可选 Session ID 前缀。直接配置 `https://opencode.ai/inference/go/openai/v1` 时自动识别域名；中转供应商可手动开启。文字 Chat 与小Bru助手的生成、续聊、重试和压缩统一携带稳定的 `x-opencode-session` 及本站 User-Agent；不同用户、供应商或新对话使用不同标识。
@@ -392,7 +398,7 @@ proxy key 格式为 `cap_` 加 **32 随机字节的 base64url**（43 字符，�
 https://<project-ref>.supabase.co/functions/v1/chat-api-proxy/<route-uuid>/v1
 ```
 
-代理提供三个原生 POST 接口：`<route-base>/v1/responses`、`<route-base>/v1/messages`、`<route-base>/v1/chat/completions`；`<route-base>/v1/message` 规范到 `/v1/messages`。另提供 `GET <route-base>/v1/models`，`/response` 和 `/responses/<id>` 等路径仍不开放。各接口均支持 `Authorization: Bearer cap_...`；Messages 和模型列表也支持 `x-api-key: cap_...`，同时携带两种凭证时必须完全一致。客户端 key 仅用于社团代理准入；上游认证始终替换为路由 Secret，不转发客户端 key 或 Supabase 凭证。Messages 默认版本为 `2023-06-01`，支持显式合法日期版本及受限的 `anthropic-beta` 头。代理不把一种原生协议转换成另一种，上游必须实际提供所请求的接口。
+代理提供原生 POST 接口：`<route-base>/v1/responses`、`<route-base>/v1/responses/compact`、`<route-base>/v1/messages`、`<route-base>/v1/chat/completions`；`<route-base>/v1/message` 规范到 `/v1/messages`。另提供 `GET <route-base>/v1/models`，`/response` 和 `/responses/<id>` 等路径仍不开放（明确列出的 `/responses/compact` 除外）。各接口均支持 `Authorization: Bearer cap_...`；Messages 和模型列表也支持 `x-api-key: cap_...`，同时携带两种凭证时必须完全一致。客户端 key 仅用于社团代理准入；上游认证始终替换为路由 Secret，不转发客户端 key 或 Supabase 凭证。Messages 默认版本为 `2023-06-01`，支持显式合法日期版本及受限的 `anthropic-beta` 头。客户端身份、SDK 版本和会话元数据使用受限白名单，单头最多 4096 字符、总元数据最多 16 KiB；不伪造身份，不转发任意头或客户端的 OpenAI 账户认证信息。代理不把一种原生协议转换成另一种，上游必须实际提供所请求的接口。
 
 ### 路由模型发现
 
@@ -446,7 +452,7 @@ const message = await claude.messages.create({
 ### 安全、转售与运行时限制
 
 - 上线前确认供应商条款明确允许此类转售、转授权或代理；持有上游 key 不等于获得转售许可。
-- **不保证完全隐藏上游**。非 2xx 上游正文统一脱敏，不向客户回传供应商错误正文/原生 key；但成功 JSON、SSE 事件、模型名、错误事件或其他正文内容仍可能暴露供应商特征或敏感内容。尤其 SSE 开始后无法保证正文级净化；不要宣传匿名化或完全隐藏供应商。
+- **不保证完全隐藏上游**。非 2xx 响应现在保留上游 HTTP 状态并提取错误 `message/type/code/param` 及可用请求 ID，过滤已知供应商/代理密钥、认证信息和 URL，不回传原始响应对象或任意 debug 字段。错误正文限读 32 KiB / 5 秒并受整请求期限约束；消息最多 4096 字符，超限或不可读时安全兜底，截断标记 `truncated`。仅允许有限的请求 ID、重试建议和 `x-codex-turn-state` 响应头。诊断不写日志或数据库；成功 JSON、SSE 事件、模型名及其他正文仍可能暴露供应商特征或敏感内容，不能宣传全文脱敏或匿名化。
 - 透明透传可能包含 `tools`（远程 MCP、搜索、代码执行）、files、`vector_store_id`、`previous_response_id` 和远程媒体 URL。本站不执行这些工具，但**上游可能执行工具/抓取 URL、访问共享项目资源并产生额外费用**。proxy key 之间不构成上游租户隔离。上游 base URL 的 SSRF 校验也不覆盖正文指示上游进行的抓取；因此必须使用隔离的上游项目/Secret，并在供应商侧限制权限、资源和预算。
 - Chat 管理权限仅依据动态超管名单中的用户 UUID；名单为空、缺失、读取错误或畸形响应均拒绝，不按初始邮箱回退。部署前确认管理员已加入动态名单。其他站点管理员引导逻辑未在本次修改。
 - Chat / 代理请求体都采用有界流式读取，实际字节上限 12 MiB，省略或低报 `Content-Length` 不能绕过。读取存储使用 64 KiB 聚合块，不按网络分片无限增加保留对象。Chat 上传读取 deadline 为 10 秒，取消/超时为 `504 timeout`；代理沿用整条请求的 deadline。超限或非法长度返回 413。这不等于限制响应总字节或费用。

@@ -1,5 +1,6 @@
 import { hashKey, proxyAllowedHeaders, proxyBase, proxyHeaders, proxyKey, proxySecret, proxySetting, ProxyError, UUID, type ProxyEndpoint } from '../_shared/chat-api-proxy.ts';
 import { ChatBodyError, readChatBody } from '../_shared/chat-body.ts';
+import { proxyUpstreamError, proxyResponseDiagnostics } from '../_shared/chat-proxy-errors.ts';
 
 const MAX_BYTES = 12 * 1024 * 1024;
 function configuredProxyOrigins(): Set<string> {
@@ -36,7 +37,7 @@ export async function handler(request: Request): Promise<Response> {
   // Match the deployed prefix or local function prefix, never arbitrary suffixes.
   const url = new URL(request.url);
   try { assertProxyOrigin(request); } catch (error) { return failure(error instanceof ProxyError ? error.code : 'cors', error instanceof ProxyError ? error.status : 403, request); }
-  const match = url.pathname.match(/^\/(?:functions\/v1\/)?chat-api-proxy\/([^/]+)\/v1\/(responses|messages|message|chat\/completions|models)$/);
+  const match = url.pathname.match(/^\/(?:functions\/v1\/)?chat-api-proxy\/([^/]+)\/v1\/(responses(?:\/compact)?|messages|message|chat\/completions|models)$/);
   if (!match || !UUID.test(match[1]) || url.search || (match[2] === 'models' && url.href.includes('?'))) return failure('path', 404, request);
   const endpoint = (match[2] === 'message' ? 'messages' : match[2]) as ProxyEndpoint;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
@@ -114,8 +115,11 @@ export async function handler(request: Request): Promise<Response> {
     const upstream = await bounded(fetch(`${base}/${endpoint}`, { method: 'POST', redirect: 'error', signal: controller.signal,
       headers: upstreamHeaders, body: bytes }));
     if (!upstream.ok) {
-      void upstream.body?.cancel().catch(() => {});
-      throw new ProxyError('upstream_error', upstream.status);
+      const details = await bounded(proxyUpstreamError(upstream, [secret, key], controller.signal));
+      const headers = cors(request); headers.set('content-type', 'application/json');
+      proxyResponseDiagnostics(upstream.headers, headers, [secret, key]);
+      finish(); await cleanup();
+      return new Response(upstream.status === 304 ? null : JSON.stringify({ error: details }), { status: upstream.status, headers });
     }
     if (upstream.status === 204 || upstream.status === 205) {
       void upstream.body?.cancel().catch(() => {}); finish(); await cleanup();
@@ -126,8 +130,9 @@ export async function handler(request: Request): Promise<Response> {
       void upstream.body?.cancel().catch(() => {}); throw new ProxyError('upstream_response', 502);
     }
     const headers = cors(request);
-    // Deliberately tiny response allowlist. No credentials, URL, cookie, server,
-    // arbitrary diagnostic fields or content-length after runtime decompression.
+    // Explicit diagnostics/affinity allowlist; never cookies, credentials,
+    // arbitrary debug headers or content-length after runtime decompression.
+    proxyResponseDiagnostics(upstream.headers, headers, [secret, key]);
     headers.set('content-type', type);
     upstreamReader = upstream.body.getReader();
     const stream = new ReadableStream<Uint8Array>({

@@ -7,17 +7,27 @@ class ProxyError extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROUTE_FIELDS = 'id,name,base_url,secret_name,enabled,deleted_at,version,created_at,updated_at';
 const KEY_FIELDS = 'id,route_id,label,key_prefix,key_last4,enabled,revoked_at,version,created_at';
-type ProxyEndpoint = 'responses' | 'messages' | 'chat/completions' | 'models';
+type ProxyEndpoint = 'responses' | 'responses/compact' | 'messages' | 'chat/completions' | 'models';
+// Preserve the caller's real SDK/client metadata. Never synthesize a Codex
+// identity or pin a client version: provider access policies still apply.
+const PROXY_SDK_HEADERS = [
+  'user-agent', 'x-app', 'x-stainless-lang', 'x-stainless-package-version',
+  'x-stainless-os', 'x-stainless-arch', 'x-stainless-runtime', 'x-stainless-runtime-version',
+  'x-stainless-retry-count', 'x-stainless-timeout',
+];
+const PROXY_CODEX_HEADERS = [
+  'originator', 'version', 'session-id', 'thread-id', 'session_id', 'conversation_id',
+  'x-client-request-id', 'x-codex-turn-state', 'x-codex-turn-metadata',
+  'x-codex-beta-features', 'x-codex-exclude', 'x-codex-exclude-stream-fields',
+];
 function proxyAllowedHeaders(endpoint: ProxyEndpoint): string[] {
   if (endpoint === 'models') return [
     'authorization', 'x-api-key', 'content-type', 'openai-beta', 'anthropic-version', 'anthropic-beta',
-    'anthropic-dangerous-direct-browser-access', 'x-stainless-lang', 'x-stainless-package-version',
-    'x-stainless-os', 'x-stainless-arch', 'x-stainless-runtime', 'x-stainless-runtime-version',
-    'x-stainless-retry-count', 'x-stainless-timeout', 'x-app', 'user-agent'
+    'anthropic-dangerous-direct-browser-access', ...PROXY_SDK_HEADERS, ...PROXY_CODEX_HEADERS
   ];
   return endpoint === 'messages'
-    ? ['authorization', 'content-type', 'x-api-key', 'anthropic-version', 'anthropic-beta']
-    : ['authorization', 'content-type', 'openai-beta'];
+    ? ['authorization', 'content-type', 'x-api-key', 'anthropic-version', 'anthropic-beta', ...PROXY_SDK_HEADERS]
+    : ['authorization', 'content-type', 'openai-beta', ...PROXY_SDK_HEADERS, ...PROXY_CODEX_HEADERS];
 }
 function proxyKey(request: Request, endpoint: ProxyEndpoint): string {
   const authorization = request.headers.get('authorization');
@@ -48,6 +58,14 @@ function proxyHeaders(request: Request, secret: string, endpoint: ProxyEndpoint)
     const token = endpoint === 'messages' ? /^[A-Za-z0-9][A-Za-z0-9._-]*$/ : /^[A-Za-z0-9][A-Za-z0-9._-]*(?:=[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
     if (beta.length > 1024 || !beta.split(',').every(value => token.test(value.trim()))) throw new ProxyError('header', 400);
     headers.set(betaName, beta);
+  }
+  let metadataBytes = 0;
+  for (const name of [...PROXY_SDK_HEADERS, ...(endpoint === 'messages' ? [] : PROXY_CODEX_HEADERS)]) {
+    const value = request.headers.get(name);
+    if (value === null) continue;
+    metadataBytes += value.length;
+    if (!value || value.length > 4096 || metadataBytes > 16384 || /[^\x20-\x7e]/.test(value)) throw new ProxyError('header', 400);
+    headers.set(name, value);
   }
   return headers;
 }
@@ -83,7 +101,7 @@ async function proxyBase(value: unknown): Promise<string> {
   try { ownHost = new URL(Deno.env.get('SUPABASE_URL') || '').hostname; } catch { /* no configuration */ }
   // Saved routes may name any native endpoint. Retain the provider's base
   // prefix (including /v1), then let each request select its own native path.
-  const path = u.pathname.replace(/\/+$/, '').replace(/\/(?:responses|messages|message|chat\/completions)$/, '');
+  const path = u.pathname.replace(/\/+$/, '').replace(/\/(?:responses(?:\/compact)?|messages|message|chat\/completions)$/, '');
   let decodedPath: string;
   try { decodedPath = decodeURIComponent(path); } catch { throw new ProxyError('provider_url', 400); }
   if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (u.port && u.port !== '443') || !host.includes('.') || host.endsWith('.') || host.includes(':') || host === ownHost || /(^|\.)(localhost|local|internal|test|invalid)$|(^|\.)home\.arpa$/i.test(host) || /(^|\/)(response|responses)$/i.test(decodedPath) || /chat-api-proxy/i.test(decodedPath)) throw new ProxyError('provider_url', 400);
@@ -188,6 +206,112 @@ async function readChatBody(request: Request, options: ChatBodyOptions): Promise
   }
 }
 
+// Return useful provider diagnostics without exposing raw response objects,
+// credentials, upstream URLs, cookies, or arbitrary debug fields.
+type ProxyUpstreamError = {
+  message: string; type: string; code: string | number; upstream_status: number;
+  param?: string | number | null; request_id?: string; truncated?: true;
+};
+const PROXY_ERROR_BYTES = 32768;
+const PROXY_ERROR_TIMEOUT_MS = 5000;
+
+function cleanProxyDiagnostic(value: string, secrets: string[], limit: number): { text: string; truncated: boolean } {
+  let text = value;
+  for (const secret of secrets.filter(Boolean)) {
+    for (const encoded of new Set([secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)])) {
+      text = text.split(encoded).join('[redacted]');
+    }
+  }
+  text = text.replace(/\b(?:Bearer|Basic)\s+[^\s,;"'<>]+/gi, '[redacted authorization]')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|cap_[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[redacted credential]')
+    .replace(/(["']?\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|authorization|x-api-key)\b["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted URL]')
+    .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  return { text: text.slice(0, limit), truncated: text.length > limit };
+}
+
+async function readProxyError(response: Response, signal: AbortSignal): Promise<{ raw: string; truncated: boolean }> {
+  const reader = response.body?.getReader();
+  if (!reader) return { raw: '', truncated: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let interrupt: (() => void) | undefined;
+  let stopped = false;
+  const stop = () => { stopped = true; interrupt?.(); };
+  const bytes = new Uint8Array(PROXY_ERROR_BYTES);
+  let size = 0;
+  try {
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    timer = setTimeout(stop, PROXY_ERROR_TIMEOUT_MS);
+    if (Number(response.headers.get('content-length')) > PROXY_ERROR_BYTES) return { raw: '', truncated: true };
+    while (!stopped) {
+      const next = await Promise.race([reader.read(), new Promise<undefined>(resolve => { interrupt = () => resolve(undefined); })]);
+      interrupt = undefined;
+      if (!next || stopped) break;
+      if (next.done) return { raw: new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)), truncated: false };
+      // Do not expose incomplete JSON or a cut-off credential when over limit.
+      if (next.value.byteLength > PROXY_ERROR_BYTES - size) return { raw: '', truncated: true };
+      bytes.set(next.value, size); size += next.value.byteLength;
+    }
+  } catch { /* Unreadable error bodies fall back to the known upstream status. */ }
+  finally {
+    clearTimeout(timer); signal.removeEventListener('abort', stop);
+    // Cancellation is untrusted and must not keep an admission lease alive.
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return { raw: '', truncated: false };
+}
+
+function proxyErrorObject(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+async function proxyUpstreamError(response: Response, secrets: string[], signal: AbortSignal): Promise<ProxyUpstreamError> {
+  const { raw, truncated } = await readProxyError(response, signal);
+  let source: Record<string, unknown> | undefined;
+  let message = '';
+  try {
+    const parsed = proxyErrorObject(JSON.parse(raw));
+    source = proxyErrorObject(parsed?.error) || parsed;
+    message = [typeof parsed?.error === 'string' ? parsed.error : undefined, source?.message, source?.detail, source?.msg]
+      .find((value): value is string => typeof value === 'string' && !!value.trim()) || '';
+  } catch {
+    // Malformed JSON may contain a dumped request, so do not echo it as text.
+    if (!/^\s*[\[{]/.test(raw)) {
+      message = raw.replace(/<!--[^]*?-->|<script\b[^>]*>[^]*?<\/script\s*>|<style\b[^>]*>[^]*?<\/style\s*>/gi, ' ')
+        .replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, entity => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&nbsp;': ' ' })[entity.toLowerCase()] || ' ');
+    }
+  }
+  const clean = cleanProxyDiagnostic(message, secrets, 4096);
+  const error: ProxyUpstreamError = {
+    message: clean.text || `Provider returned HTTP ${response.status}.`,
+    type: typeof source?.type === 'string' ? cleanProxyDiagnostic(source.type, secrets, 128).text || 'upstream_error' : 'upstream_error',
+    code: typeof source?.code === 'number' && Number.isFinite(source.code) ? source.code
+      : typeof source?.code === 'string' ? cleanProxyDiagnostic(source.code, secrets, 128).text || 'upstream_error' : 'upstream_error',
+    upstream_status: response.status,
+  };
+  if (source?.param === null || (typeof source?.param === 'number' && Number.isFinite(source.param))) error.param = source.param;
+  else if (typeof source?.param === 'string') error.param = cleanProxyDiagnostic(source.param, secrets, 256).text;
+  const requestId = response.headers.get('x-request-id') || response.headers.get('request-id') || source?.request_id;
+  if (typeof requestId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/.test(requestId)) error.request_id = cleanProxyDiagnostic(requestId, secrets, 256).text;
+  if (truncated || clean.truncated) error.truncated = true;
+  return error;
+}
+
+function proxyResponseDiagnostics(source: Headers, target: Headers, secrets: string[]): void {
+  for (const name of ['x-request-id', 'request-id', 'retry-after', 'retry-after-ms', 'x-should-retry', 'x-codex-turn-state']) {
+    const value = source.get(name);
+    if (!value || value.length > (name === 'x-codex-turn-state' ? 4096 : 256) || /[^\x20-\x7e]/.test(value) || secrets.some(secret => secret && value.includes(secret))) continue;
+    if (name === 'retry-after' && !/^\d{1,9}$/.test(value) && !/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value)) continue;
+    if (name === 'retry-after-ms' && !/^\d{1,9}$/.test(value)) continue;
+    if (name === 'x-should-retry' && !/^(true|false)$/.test(value)) continue;
+    if ((name === 'x-request-id' || name === 'request-id') && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/.test(value)) continue;
+    target.set(name, value);
+  }
+  target.set('access-control-expose-headers', 'x-request-id, request-id, retry-after, retry-after-ms, x-should-retry, x-codex-turn-state');
+}
+
 const MAX_BYTES = 12 * 1024 * 1024;
 function configuredProxyOrigins(): Set<string> {
   return new Set((Deno.env.get('CHAT_PROXY_CORS_ORIGINS') || '').split(',').map(value => value.trim()).filter(Boolean));
@@ -223,7 +347,7 @@ export async function handler(request: Request): Promise<Response> {
   // Match the deployed prefix or local function prefix, never arbitrary suffixes.
   const url = new URL(request.url);
   try { assertProxyOrigin(request); } catch (error) { return failure(error instanceof ProxyError ? error.code : 'cors', error instanceof ProxyError ? error.status : 403, request); }
-  const match = url.pathname.match(/^\/(?:functions\/v1\/)?chat-api-proxy\/([^/]+)\/v1\/(responses|messages|message|chat\/completions|models)$/);
+  const match = url.pathname.match(/^\/(?:functions\/v1\/)?chat-api-proxy\/([^/]+)\/v1\/(responses(?:\/compact)?|messages|message|chat\/completions|models)$/);
   if (!match || !UUID.test(match[1]) || url.search || (match[2] === 'models' && url.href.includes('?'))) return failure('path', 404, request);
   const endpoint = (match[2] === 'message' ? 'messages' : match[2]) as ProxyEndpoint;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
@@ -301,8 +425,11 @@ export async function handler(request: Request): Promise<Response> {
     const upstream = await bounded(fetch(`${base}/${endpoint}`, { method: 'POST', redirect: 'error', signal: controller.signal,
       headers: upstreamHeaders, body: bytes }));
     if (!upstream.ok) {
-      void upstream.body?.cancel().catch(() => {});
-      throw new ProxyError('upstream_error', upstream.status);
+      const details = await bounded(proxyUpstreamError(upstream, [secret, key], controller.signal));
+      const headers = cors(request); headers.set('content-type', 'application/json');
+      proxyResponseDiagnostics(upstream.headers, headers, [secret, key]);
+      finish(); await cleanup();
+      return new Response(upstream.status === 304 ? null : JSON.stringify({ error: details }), { status: upstream.status, headers });
     }
     if (upstream.status === 204 || upstream.status === 205) {
       void upstream.body?.cancel().catch(() => {}); finish(); await cleanup();
@@ -313,8 +440,9 @@ export async function handler(request: Request): Promise<Response> {
       void upstream.body?.cancel().catch(() => {}); throw new ProxyError('upstream_response', 502);
     }
     const headers = cors(request);
-    // Deliberately tiny response allowlist. No credentials, URL, cookie, server,
-    // arbitrary diagnostic fields or content-length after runtime decompression.
+    // Explicit diagnostics/affinity allowlist; never cookies, credentials,
+    // arbitrary debug headers or content-length after runtime decompression.
+    proxyResponseDiagnostics(upstream.headers, headers, [secret, key]);
     headers.set('content-type', type);
     upstreamReader = upstream.body.getReader();
     const stream = new ReadableStream<Uint8Array>({
